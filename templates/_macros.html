@@ -1,0 +1,13 @@
+{% macro phases(status, idx) -%}
+<div class="phases c-{{ status|slug }} {{ 'off' if status=='Abgebrochen' }}">
+  {% for i in range(6) %}<i class="{{ 'done' if i < idx else ('cur' if i == idx else '') }}"></i>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro next(s) -%}
+<span class="next {{ s.art }}"><span class="ic">{{ {'todo':'→','dringend':'!','warten':'…','fertig':'✓'}[s.art] }}</span><span>{{ s.text }}</span></span>
+{%- endmacro %}
+
+{% macro pill(status) -%}
+<span class="pill c-{{ status|slug }}"><span class="dot"></span>{{ status }}</span>
+{%- endmacro %}

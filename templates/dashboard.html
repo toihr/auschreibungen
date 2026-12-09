@@ -1,76 +1,76 @@
+{% import "_macros.html" as m %}
 {% extends "base.html" %}
 {% block content %}
+<div class="page-h">
+  <div>
+    <h1>{{ 'Archiv' if archiv else 'Übersicht' }}</h1>
+    <div class="sub">{{ heute|datum }} · {{ stats.aktiv }} aktive Vorgänge</div>
+  </div>
+  <span class="spacer"></span>
+  <a class="btn primary" href="{{ url_for('vorgang_neu') }}">＋ Neuer Vorgang</a>
+</div>
+
+{% if not archiv and not such %}
+<div class="stats">
+  <div class="stat"><div class="v">{{ stats.aktiv }}</div><div class="l">Aktive Vorgänge</div></div>
+  <div class="stat"><div class="v">{{ stats.todo }}</div><div class="l">Brauchen dich</div></div>
+  <div class="stat"><div class="v">{{ stats.warten }}</div><div class="l">Warten auf Anbieter</div></div>
+  <div class="stat {{ 'alert' if stats.ueberfaellig }}"><div class="v">{{ stats.ueberfaellig }}</div><div class="l">Überfällige Fristen</div></div>
+</div>
+
 {% if anstehend %}
-<h3>Anstehende Fristen</h3>
-<div class="fristen-strip">
+<div class="section-h"><h2>Diese Woche</h2><span class="spacer"></span><a class="small" href="{{ url_for('fristen_seite') }}">Alle Fristen</a></div>
+<div class="list agenda">
   {% for i in anstehend %}
-  <a class="fcard {{ i.datum|frist }}" href="{{ url_for('vorgang', vid=i.vid) if i.vid else url_for('fristen_seite') }}">
-    <div class="a">{{ i.art }} · {{ i.datum|tage }}</div>
-    <div>{{ i.text }}</div>
+  <a class="item" href="{{ url_for('vorgang', vid=i.vid) if i.vid else url_for('fristen_seite') }}">
+    <span class="d frist {{ i.datum|frist }}">{{ i.datum|tage|capitalize }}</span>
+    <span class="a">{{ i.art }}</span>
+    <span style="flex:1">{{ i.text }}</span>
+    <span class="faint small">{{ i.datum|datum }}</span>
   </a>
   {% endfor %}
 </div>
 {% endif %}
+{% endif %}
 
-<form class="toolbar" method="get">
-  <input type="search" name="q" value="{{ such }}" placeholder="Suchen …">
-  <select name="bereich" data-autosubmit>
-    <option value="">Alle Bereiche</option>
-    {% for b in bereiche %}<option {{ 'selected' if b==bereich }}>{{ b }}</option>{% endfor %}
-  </select>
-  <label class="row" style="margin:0;font-weight:500;color:var(--text)"><input type="checkbox" name="archiv" value="1" style="width:auto" {{ 'checked' if archiv }} data-autosubmit> Abgeschlossene zeigen</label>
-  <input type="hidden" name="ansicht" value="{{ ansicht }}">
+<div class="section-h">
+  <h2>{{ 'Suchergebnis für „' ~ such ~ '“' if such else 'Vorgänge' }}</h2>
   <span class="spacer"></span>
-  <div class="seg">
-    <a href="{{ url_for('dashboard', q=such or None, bereich=bereich or None, archiv='1' if archiv else None, ansicht='board') }}" class="{{ 'on' if ansicht=='board' }}">Board</a>
-    <a href="{{ url_for('dashboard', q=such or None, bereich=bereich or None, archiv='1' if archiv else None, ansicht='liste') }}" class="{{ 'on' if ansicht=='liste' }}">Liste</a>
+  <div class="filters">
+    <a class="chip {{ 'on' if not bereich }}" href="{{ url_for('dashboard', archiv='1' if archiv else None, q=such or None) }}">Alle</a>
+    {% for b in bereiche %}<a class="chip {{ 'on' if b==bereich }}" href="{{ url_for('dashboard', bereich=b, archiv='1' if archiv else None, q=such or None) }}">{{ b }}</a>{% endfor %}
   </div>
-</form>
-
-{% if ansicht == 'liste' %}
-<div class="panel" style="padding:6px 8px">
-<table>
-  <thead><tr><th>Vorgang</th><th>Bereich</th><th>Status</th><th>Anbieter</th><th>Angebote</th><th class="right">Günstigstes</th><th>Angebotsfrist</th><th>Aktualisiert</th></tr></thead>
-  <tbody>
-  {% for v in liste %}
-  <tr>
-    <td><a href="{{ url_for('vorgang', vid=v.id) }}"><b>{{ v.titel }}</b></a>{% if v.prioritaet=='Hoch' %} <span class="prio-hoch" title="Hohe Priorität">!</span>{% endif %}</td>
-    <td>{% if v.bereich %}<span class="tag">{{ v.bereich }}</span>{% endif %}</td>
-    <td><span class="badge st-{{ v.status|slug }}">{{ v.status }}</span></td>
-    <td>{{ v.n_anbieter }}</td><td>{{ v.n_angebote }}</td>
-    <td class="right nowrap">{{ v.min_preis|eur }}</td>
-    <td>{% if v.angebotsfrist %}<span class="frist {{ v.angebotsfrist|frist }}">{{ v.angebotsfrist|datum }}</span>{% endif %}</td>
-    <td class="muted small">{{ v.updated_at|datum }}</td>
-  </tr>
-  {% else %}<tr><td colspan="8" class="empty">Keine Vorgänge gefunden.</td></tr>{% endfor %}
-  </tbody>
-</table>
 </div>
-{% else %}
-<div class="board">
-  {% for status, items in board.items() %}
-  <div class="col" data-status="{{ status }}">
-    <div class="col-h"><span><span class="badge st-{{ status|slug }}">{{ status }}</span></span><span class="n">{{ items|length }}</span></div>
-    <div class="cards">
-    {% for v in items %}
-      <a class="card" draggable="true" data-id="{{ v.id }}" href="{{ url_for('vorgang', vid=v.id) }}">
-        <div class="t">{% if v.prioritaet=='Hoch' %}<span class="prio-hoch">! </span>{% endif %}{{ v.titel }}</div>
-        <div class="m">
-          {% if v.bereich %}<span class="tag">{{ v.bereich }}</span>{% endif %}
-          {% if v.n_anbieter %}<span>{{ v.n_anbieter }} Anbieter · {{ v.n_angebote }} Angeb.</span>{% endif %}
-        </div>
-        {% if v.min_preis or v.angebotsfrist %}
-        <div class="m" style="margin-top:6px">
-          {% if v.min_preis %}<span>ab <b style="color:var(--text)">{{ v.min_preis|eur }}</b></span>{% endif %}
-          {% if v.angebotsfrist and v.status in ('Bedarf','Spezifikation','Angefragt') %}<span class="frist {{ v.angebotsfrist|frist }}">Frist {{ v.angebotsfrist|datum }}</span>{% endif %}
-        </div>
-        {% endif %}
-      </a>
-    {% else %}<div class="empty">–</div>{% endfor %}
+
+{% for grp, zeilen in gruppen.items() %}
+<h3 style="margin:22px 0 8px">{{ grp }} <span class="faint" style="font-weight:500">· {{ zeilen|length }}</span></h3>
+<div class="list">
+  {% for z in zeilen %}
+  <a class="item proj-row" href="{{ url_for('vorgang', vid=z.id) }}">
+    <div class="main">
+      <div class="name">{% if z.prioritaet=='Hoch' %}<span class="prio" title="Hohe Priorität">!</span>{% endif %}{{ z.titel }}</div>
+      <div class="meta">
+        {{ m.next(z.schritt) }}
+        {% if z.frist %}<span class="frist {{ z.frist.datum|frist }}">◷ {{ z.frist.art }} {{ z.frist.datum|tage }}</span>{% endif %}
+      </div>
     </div>
-  </div>
+    <div class="phase-cell">
+      {{ m.phases(z.status, z.phase) }}
+      <div class="lbl">{{ z.status }}{% if z.n_anbieter %} · {{ z.n_angebote }}/{{ z.n_anbieter }} Angebote{% endif %}</div>
+    </div>
+    <div class="preis">
+      {% if z.auftragnehmer %}<small>Auftrag an</small>{{ z.auftragnehmer }}
+      {% elif z.min_preis %}<small>bestes Angebot</small>{{ z.min_preis|eur }}
+      {% elif z.budget %}<small>Budget</small>{{ z.budget|eur }}{% endif %}
+    </div>
+    <span class="chev">›</span>
+  </a>
   {% endfor %}
 </div>
-<p class="muted small">Tipp: Karten per Drag &amp; Drop in eine andere Spalte ziehen, um den Status zu ändern.</p>
-{% endif %}
+{% else %}
+<div class="card flat empty">
+  {% if such or bereich %}Keine passenden Vorgänge.{% else %}
+  Noch keine Vorgänge. <a href="{{ url_for('vorgang_neu') }}">Ersten Vorgang anlegen →</a>{% endif %}
+</div>
+{% endfor %}
 {% endblock %}

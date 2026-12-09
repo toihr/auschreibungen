@@ -217,6 +217,13 @@ def vorgang_or_404(vid):
     return v
 
 
+def fertig(url):
+    """Antwort für normale Formulare (Redirect) oder Autosave (JSON)."""
+    if request.headers.get("X-Autosave"):
+        return jsonify(ok=True)
+    return redirect(url)
+
+
 def touch(vid):
     x("UPDATE vorgaenge SET updated_at=? WHERE id=?", (jetzt(), vid))
 
@@ -317,7 +324,15 @@ def _ctx():
         n = sum(1 for i in fristen() if i["datum"] < heute())
     except sqlite3.Error:
         n = 0
-    return dict(ueberfaellig=n, VORGANG_STATUS=VORGANG_STATUS, TEILNAHME_STATUS=TEILNAHME_STATUS,
+    try:
+        seite = q(f"SELECT id, titel, bereich, status FROM vorgaenge WHERE status IN ({','.join('?' * len(AKTIV))}) "
+                  "ORDER BY COALESCE(NULLIF(bereich,''),'~'), titel", AKTIV)
+    except sqlite3.Error:
+        seite = []
+    gruppen = {}
+    for r in seite:
+        gruppen.setdefault(r["bereich"] or "Ohne Bereich", []).append(r)
+    return dict(ueberfaellig=n, sidebar=gruppen, AKTIV=AKTIV, VORGANG_STATUS=VORGANG_STATUS, TEILNAHME_STATUS=TEILNAHME_STATUS,
                 PRIOS=PRIOS, PRIORITAETEN=PRIORITAETEN, DATEI_KAT=DATEI_KAT, VORLAGE_TYPEN=VORLAGE_TYPEN,
                 heute=heute())
 
@@ -328,16 +343,66 @@ def bereiche():
 
 
 # ---------------------------------------------------------------- Dashboard
+def naechster_schritt(v):
+    """Ermittelt aus den Daten, was als Nächstes zu tun ist."""
+    vid = v["id"]
+    url = lambda tab=None, anker="": url_for("vorgang", vid=vid, tab=tab) + anker
+    if v["status"] in ("Abgeschlossen",):
+        return dict(art="fertig", text="Abgeschlossen")
+    if v["status"] == "Abgebrochen":
+        return dict(art="fertig", text="Abgebrochen")
+    teil = q("SELECT t.*, a.firma FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id WHERE t.vorgang_id=?", (vid,))
+    if v["status"] == "Vergeben":
+        return dict(art="fertig", text="Vergeben – bei Abschluss auf „Abgeschlossen“ setzen")
+    beauftragt = [t for t in teil if t["status"] == "Beauftragt"]
+    if beauftragt:
+        return dict(art="todo", text=f"{beauftragt[0]['firma']} beauftragt – Phase auf „Vergeben“ setzen", url=url())
+    n_anf = q("SELECT COUNT(*) n FROM anforderungen WHERE vorgang_id=?", (vid,), one=True)["n"]
+    if not n_anf and not v["spezifikation"]:
+        return dict(art="todo", text="Anforderungen erfassen", url=url(None, "#anforderungen"))
+    if not teil:
+        return dict(art="todo", text="Anbieter auswählen", url=url("anbieter"))
+    vorgemerkt = [t for t in teil if t["status"] == "Vorgemerkt"]
+    if vorgemerkt:
+        n = len(vorgemerkt)
+        return dict(art="todo", text=f"{n} Anbieter anfragen" if n > 1 else f"{vorgemerkt[0]['firma']} anfragen", url=url("anbieter"))
+    nachfassen = [t for t in teil if t["status"] in ("Angefragt", "Rückfrage") and t["nachfassen_am"] and t["nachfassen_am"] <= heute()]
+    if nachfassen:
+        return dict(art="dringend", text=f"Bei {nachfassen[0]['firma']} nachfassen" + (f" (+{len(nachfassen) - 1})" if len(nachfassen) > 1 else ""), url=url("anbieter"))
+    mit_angebot = [t for t in teil if t["status"] in ("Angebot erhalten", "Nicht berücksichtigt")]
+    offen = [t for t in teil if t["status"] in ("Angefragt", "Rückfrage")]
+    if not mit_angebot:
+        frist = f" · Frist {fmt_datum(v['angebotsfrist'])}" if v["angebotsfrist"] else ""
+        return dict(art="warten", text=f"Warten auf {len(offen)} Angebot{'e' if len(offen) != 1 else ''}{frist}", url=url("anbieter"))
+    if not q("SELECT 1 FROM kriterien WHERE vorgang_id=? LIMIT 1", (vid,), one=True):
+        return dict(art="todo", text="Bewertungskriterien festlegen", url=url("bewertung"))
+    ausw = auswertung(vid)
+    if any(not ausw["gesamt"][t["id"]]["vollst"] for t in ausw["teil"] if t["status"] != "Angefragt"):
+        return dict(art="todo", text="Angebote bewerten", url=url("bewertung"))
+    if offen:
+        return dict(art="warten", text=f"{len(mit_angebot)} Angebot{'e' if len(mit_angebot) != 1 else ''} da, {len(offen)} ausstehend", url=url("anbieter"))
+    fav = next((t for t in ausw["teil"] if ausw["rang"].get(t["id"]) == 1), None)
+    return dict(art="todo", text=f"Zuschlag erteilen" + (f" – Favorit: {fav['firma']}" if fav else ""), url=url("bewertung"))
+
+
+def phase_index(status):
+    if status in ("Abgeschlossen",):
+        return len(AKTIV)
+    return AKTIV.index(status) if status in AKTIV else -1
+
+
 @app.route("/")
 def dashboard():
     such = request.args.get("q", "").strip()
     bereich = request.args.get("bereich", "")
     archiv = request.args.get("archiv") == "1"
-    ansicht = request.args.get("ansicht", "board")
     sql = """SELECT v.*,
         (SELECT COUNT(*) FROM teilnahmen t WHERE t.vorgang_id=v.id) AS n_anbieter,
+        (SELECT COUNT(*) FROM teilnahmen t WHERE t.vorgang_id=v.id AND t.status IN ('Angefragt','Rückfrage')) AS n_offen,
         (SELECT COUNT(*) FROM teilnahmen t WHERE t.vorgang_id=v.id AND t.status IN ('Angebot erhalten','Beauftragt','Nicht berücksichtigt')) AS n_angebote,
-        (SELECT MIN(o.netto) FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id WHERE t.vorgang_id=v.id) AS min_preis
+        (SELECT MIN(o.netto) FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id WHERE t.vorgang_id=v.id
+            AND t.status NOT IN ('Abgesagt')) AS min_preis,
+        (SELECT a.firma FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id WHERE t.vorgang_id=v.id AND t.status='Beauftragt' LIMIT 1) AS auftragnehmer
         FROM vorgaenge v WHERE 1=1"""
     args = []
     if such:
@@ -346,15 +411,36 @@ def dashboard():
     if bereich:
         sql += " AND v.bereich=?"
         args.append(bereich)
+    if not archiv:
+        sql += f" AND v.status IN ({','.join('?' * len(AKTIV))})"
+        args += AKTIV
     sql += " ORDER BY CASE v.prioritaet WHEN 'Hoch' THEN 0 WHEN 'Normal' THEN 1 ELSE 2 END, v.updated_at DESC"
-    rows = q(sql, args)
-    spalten = VORGANG_STATUS if archiv else AKTIV
-    board = {s: [r for r in rows if r["status"] == s] for s in spalten}
-    liste = rows if archiv else [r for r in rows if r["status"] in AKTIV]
-    grenze = (dt.date.today() + dt.timedelta(days=14)).isoformat()
-    anstehend = [i for i in fristen() if i["datum"] <= grenze]
-    return render_template("dashboard.html", board=board, liste=liste, anstehend=anstehend,
-                           bereiche=bereiche(), such=such, bereich=bereich, archiv=archiv, ansicht=ansicht)
+    alle_fristen = fristen()
+    naechste = {}
+    for i in alle_fristen:
+        if i.get("vid") and i["vid"] not in naechste:
+            naechste[i["vid"]] = i
+    zeilen = []
+    for r in q(sql, args):
+        d = dict(r)
+        d["schritt"] = naechster_schritt(r)
+        d["phase"] = phase_index(r["status"])
+        d["frist"] = naechste.get(r["id"])
+        zeilen.append(d)
+    gruppen = {}
+    for z in zeilen:
+        gruppen.setdefault(z["bereich"] or "Ohne Bereich", []).append(z)
+    gruppen = dict(sorted(gruppen.items(), key=lambda kv: (kv[0] == "Ohne Bereich", kv[0].lower())))
+    grenze = (dt.date.today() + dt.timedelta(days=7)).isoformat()
+    anstehend = [i for i in alle_fristen if i["datum"] <= grenze][:6]
+    stats = dict(
+        aktiv=sum(1 for z in zeilen if z["status"] in AKTIV),
+        warten=sum(1 for z in zeilen if z["schritt"]["art"] == "warten"),
+        todo=sum(1 for z in zeilen if z["schritt"]["art"] in ("todo", "dringend")),
+        ueberfaellig=sum(1 for i in alle_fristen if i["datum"] < heute()),
+    )
+    return render_template("dashboard.html", gruppen=gruppen, anstehend=anstehend, stats=stats,
+                           bereiche=bereiche(), such=such, bereich=bereich, archiv=archiv)
 
 
 # ---------------------------------------------------------------- Vorgang
@@ -400,7 +486,7 @@ def vorgang(vid):
     anschreiben = q("SELECT id,name FROM vorlagen WHERE typ='Anschreiben' ORDER BY name")
     dokumente = q("SELECT id,name FROM vorlagen WHERE typ='Dokument' ORDER BY name")
     ausw = auswertung(vid)
-    return render_template("vorgang.html", v=v, tab=tab, anf=anf, teil=teil, angebote=angebote,
+    return render_template("vorgang.html", v=v, tab=tab, schritt=naechster_schritt(v), phase=phase_index(v["status"]), anf=anf, teil=teil, angebote=angebote,
                            verfuegbar=verfuegbar, dateien=dateien, erinnerungen=erinnerungen, verlauf=verlauf,
                            anschreiben=anschreiben, dokumente=dokumente, ausw=ausw, bereiche=bereiche())
 
@@ -416,8 +502,9 @@ def vorgang_speichern(vid):
          angebotsfrist=?, entscheidung_bis=?, updated_at=? WHERE id=?""",
       (titel, f("bereich"), f("prioritaet", "Normal"), zahl("budget"), f("bedarf"), f("spezifikation"),
        f("notizen"), f("angebotsfrist"), f("entscheidung_bis"), jetzt(), vid))
-    flash("Gespeichert.")
-    return redirect(url_for("vorgang", vid=vid))
+    if not request.headers.get("X-Autosave"):
+        flash("Gespeichert.")
+    return fertig(url_for("vorgang", vid=vid))
 
 
 @app.post("/vorgang/<int:vid>/status")
@@ -471,7 +558,7 @@ def anforderung_neu(vid):
     for t in texte:
         x("INSERT INTO anforderungen(vorgang_id,text,prio) VALUES(?,?,?)", (vid, t, f("prio", "Muss")))
     touch(vid)
-    return redirect(url_for("vorgang", vid=vid) + "#anforderungen")
+    return redirect(url_for("vorgang", vid=vid, focus="anf") + "#anforderungen")
 
 
 @app.post("/anforderung/<int:aid>")
@@ -481,7 +568,7 @@ def anforderung_speichern(aid):
         x("DELETE FROM anforderungen WHERE id=?", (aid,))
     else:
         x("UPDATE anforderungen SET text=?, prio=? WHERE id=?", (f("text", a["text"]), f("prio", a["prio"]), aid))
-    return redirect(url_for("vorgang", vid=a["vorgang_id"]) + "#anforderungen")
+    return fertig(url_for("vorgang", vid=a["vorgang_id"]) + "#anforderungen")
 
 
 # ---------------------------------------------------------------- Teilnahmen (Anbieter je Vorgang)
@@ -527,7 +614,7 @@ def teilnahme_speichern(tid):
     if status != t["status"]:
         log(t["vorgang_id"], f"{t['firma']}: {t['status']} → {status}")
     touch(t["vorgang_id"])
-    return redirect(url_for("vorgang", vid=t["vorgang_id"], tab="anbieter") + f"#t{tid}")
+    return fertig(url_for("vorgang", vid=t["vorgang_id"], tab="anbieter") + f"#t{tid}")
 
 
 @app.post("/teilnahme/<int:tid>/entfernen")
@@ -633,7 +720,7 @@ def kriterium_speichern(kid):
     else:
         x("UPDATE kriterien SET name=?, gewicht=?, typ=? WHERE id=?",
           (f("name", k["name"]), zahl("gewicht") if zahl("gewicht") is not None else k["gewicht"], f("typ", k["typ"]), kid))
-    return redirect(url_for("vorgang", vid=k["vorgang_id"], tab="bewertung"))
+    return fertig(url_for("vorgang", vid=k["vorgang_id"], tab="bewertung"))
 
 
 @app.post("/vorgang/<int:vid>/bewertung")

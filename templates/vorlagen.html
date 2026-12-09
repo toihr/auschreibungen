@@ -1,13 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Vorlagen{% endblock %}
 {% block content %}
-<div class="row" style="margin-bottom:16px"><h1>Vorlagen</h1><span class="spacer"></span><a class="btn primary" href="{{ url_for('vorlage') }}">+ Neue Vorlage</a></div>
-<div class="panel" style="padding:6px 8px">
-<table><thead><tr><th>Name</th><th>Typ</th><th>Vorschau</th></tr></thead><tbody>
-{% for v in vorlagen %}
-<tr><td><a href="{{ url_for('vorlage', vlid=v.id) }}"><b>{{ v.name }}</b></a></td><td><span class="badge">{{ v.typ }}</span></td>
-<td class="muted small">{{ (v.inhalt or '')|replace('\n',' ')|truncate(110) }}</td></tr>
-{% endfor %}</tbody></table>
+<div class="page-h"><div><h1>Vorlagen</h1><div class="sub">Anschreiben erscheinen bei jedem Anbieter, Dokumente (z. B. Lastenheft) unter „Aktionen“ im Vorgang.</div></div>
+  <span class="spacer"></span><a class="btn primary" href="{{ url_for('vorlage') }}">＋ Neue Vorlage</a></div>
+{% for typ in VORLAGE_TYPEN %}
+<h3 style="margin:20px 0 8px">{{ typ }}</h3>
+<div class="list">
+  {% for v in vorlagen if v.typ==typ %}
+  <a class="item" href="{{ url_for('vorlage', vlid=v.id) }}">
+    <div style="flex:1;min-width:0"><div style="font-weight:600">{{ v.name }}</div>
+      <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ (v.inhalt or '')|replace('\n',' ')|truncate(140) }}</div></div>
+    <span class="faint" style="font-size:18px">›</span>
+  </a>
+  {% else %}<div class="empty">Keine Vorlagen.</div>{% endfor %}
 </div>
-<p class="muted small">„Anschreiben“ erscheinen bei jedem Anbieter im Menü ✉ Anschreiben. „Dokumente“ (z. B. Lastenheft) erscheinen im Vorgang unter Aktionen und lassen sich drucken bzw. als PDF speichern.</p>
+{% endfor %}
 {% endblock %}

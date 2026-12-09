@@ -1,39 +1,48 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}{{ v.titel }}{% endblock %}
 {% block content %}
-<div class="vhead">
-  <div style="flex:1">
-    <a class="small muted" href="{{ url_for('dashboard') }}">← Alle Vorgänge</a>
-    <h1>{{ v.titel }}</h1>
-    <div class="meta">
-      {% if v.bereich %}<span class="tag">{{ v.bereich }}</span>{% endif %}
-      {% if v.prioritaet=='Hoch' %}<span class="badge" style="background:var(--red-soft);color:var(--red)">Hohe Priorität</span>{% endif %}
-      {% if v.angebotsfrist %}<span class="frist {{ v.angebotsfrist|frist if v.status in ('Bedarf','Spezifikation','Angefragt') }}">Angebotsfrist {{ v.angebotsfrist|datum }}</span>{% endif %}
-      {% if v.entscheidung_bis %}<span class="frist {{ v.entscheidung_bis|frist if v.status in VORGANG_STATUS[:5] }}">Entscheidung bis {{ v.entscheidung_bis|datum }}</span>{% endif %}
-      <span class="muted small">angelegt {{ v.created_at|datum }}</span>
-    </div>
-  </div>
-  <form method="post" action="{{ url_for('vorgang_status', vid=v.id) }}" class="row">
-    <label style="margin:0">Status</label>
-    <select name="status" data-autosubmit class="badge st-{{ v.status|slug }}" style="font-size:13px;padding:6px 10px;border:none">
-      {% for s in VORGANG_STATUS %}<option {{ 'selected' if s==v.status }}>{{ s }}</option>{% endfor %}
-    </select>
-  </form>
-  <details class="menu">
+<form id="vform" method="post" action="{{ url_for('vorgang_speichern', vid=v.id) }}" data-autosave></form>
+
+<div class="crumb"><a href="{{ url_for('dashboard') }}">Übersicht</a><span>›</span>
+  {% if v.bereich %}<a href="{{ url_for('dashboard', bereich=v.bereich) }}">{{ v.bereich }}</a>{% else %}<span>Ohne Bereich</span>{% endif %}</div>
+<div class="row" style="align-items:flex-start;flex-wrap:nowrap">
+  <input class="bare title-input" form="vform" name="titel" value="{{ v.titel }}" required style="flex:1">
+  <details class="menu" style="margin-top:6px">
     <summary class="btn">Aktionen ▾</summary>
     <div>
-      {% for d in dokumente %}<a href="{{ url_for('dokument', vid=v.id, vlid=d.id) }}" target="_blank">📄 {{ d.name }} drucken</a>{% endfor %}
-      <a href="{{ url_for('vergleich_druck', vid=v.id) }}" target="_blank">📊 Angebotsvergleich drucken</a>
-      <form method="post" action="{{ url_for('vorgang_duplizieren', vid=v.id) }}"><button>⧉ Als Vorlage duplizieren</button></form>
-      <form method="post" action="{{ url_for('vorgang_loeschen', vid=v.id) }}"><button class="danger" data-confirm="Vorgang inkl. aller Angebote und Dateien endgültig löschen?">🗑 Löschen</button></form>
+      {% for d in dokumente %}<a href="{{ url_for('dokument', vid=v.id, vlid=d.id) }}" target="_blank">{{ d.name }} drucken / PDF</a>{% endfor %}
+      <a href="{{ url_for('vergleich_druck', vid=v.id) }}" target="_blank">Angebotsvergleich drucken / PDF</a>
+      <div class="sep"></div>
+      <form method="post" action="{{ url_for('vorgang_duplizieren', vid=v.id) }}"><button>Duplizieren (als Vorlage)</button></form>
+      {% if v.status != 'Abgeschlossen' %}<form method="post" action="{{ url_for('vorgang_status', vid=v.id) }}"><button name="status" value="Abgeschlossen">Als abgeschlossen markieren</button></form>{% endif %}
+      {% if v.status != 'Abgebrochen' %}<form method="post" action="{{ url_for('vorgang_status', vid=v.id) }}"><button name="status" value="Abgebrochen">Abbrechen</button></form>
+      {% else %}<form method="post" action="{{ url_for('vorgang_status', vid=v.id) }}"><button name="status" value="Bedarf">Wieder aufnehmen</button></form>{% endif %}
+      <div class="sep"></div>
+      <form method="post" action="{{ url_for('vorgang_loeschen', vid=v.id) }}"><button data-confirm="Vorgang inkl. aller Angebote und Dateien endgültig löschen?">Löschen …</button></form>
     </div>
   </details>
 </div>
 
-<nav class="tabs">
-  {% set aktiv_teil = teil|rejectattr('status','in',['Abgesagt','Nicht berücksichtigt'])|list %}
-  <a href="?tab=uebersicht" class="{{ 'on' if tab=='uebersicht' }}">Übersicht &amp; Anforderungen<span class="n">{{ anf|length }}</span></a>
-  <a href="?tab=anbieter" class="{{ 'on' if tab=='anbieter' }}">Anbieter &amp; Angebote<span class="n">{{ teil|length }}</span></a>
+{% if v.status in ('Abgeschlossen','Abgebrochen') %}
+<div style="margin:14px 0 18px">{{ m.pill(v.status) }}</div>
+{% else %}
+<form class="stepper c-{{ v.status|slug }}" method="post" action="{{ url_for('vorgang_status', vid=v.id) }}">
+  {% for s in AKTIV %}
+  <button name="status" value="{{ s }}" class="{{ 'done' if loop.index0 < phase else ('cur' if loop.index0 == phase) }}" title="Phase auf „{{ s }}“ setzen"><i></i>{{ s }}</button>
+  {% endfor %}
+</form>
+{% endif %}
+
+<div class="callout {{ schritt.art }}">
+  <div><div class="k">Nächster Schritt</div><div class="t">{{ schritt.text }}</div></div>
+  <span class="spacer"></span>
+  {% if schritt.url %}<a class="btn small {{ 'primary' if schritt.art in ('todo','dringend') }}" href="{{ schritt.url }}">Öffnen →</a>{% endif %}
+</div>
+
+<nav class="seg">
+  <a href="?tab=uebersicht" class="{{ 'on' if tab=='uebersicht' }}">Überblick</a>
+  <a href="?tab=anbieter" class="{{ 'on' if tab=='anbieter' }}">Anbieter<span class="n">{{ teil|length }}</span></a>
   <a href="?tab=bewertung" class="{{ 'on' if tab=='bewertung' }}">Bewertung</a>
   <a href="?tab=dateien" class="{{ 'on' if tab=='dateien' }}">Dateien<span class="n">{{ dateien|length }}</span></a>
   <a href="?tab=verlauf" class="{{ 'on' if tab=='verlauf' }}">Verlauf</a>
@@ -41,242 +50,255 @@
 
 {% if tab == 'uebersicht' %}
 <div class="grid2">
-  <div>
-    <form class="panel" method="post" action="{{ url_for('vorgang_speichern', vid=v.id) }}">
-      <h2>Stammdaten &amp; Beschreibung</h2>
-      <div class="field"><label>Titel</label><input name="titel" value="{{ v.titel }}" required></div>
-      <div class="fields">
-        <div class="field"><label>Bereich</label><input name="bereich" value="{{ v.bereich or '' }}" list="bereiche">
-          <datalist id="bereiche">{% for b in bereiche %}<option>{{ b }}</option>{% endfor %}</datalist></div>
-        <div class="field"><label>Priorität</label><select name="prioritaet">{% for p in PRIORITAETEN %}<option {{ 'selected' if p==v.prioritaet }}>{{ p }}</option>{% endfor %}</select></div>
-        <div class="field"><label>Budget (netto)</label><input name="budget" value="{{ ('%.2f'|format(v.budget)).replace('.',',') if v.budget is not none else '' }}" inputmode="decimal"></div>
-        <div class="field"><label>Angebotsfrist</label><input type="date" name="angebotsfrist" value="{{ v.angebotsfrist or '' }}"></div>
-        <div class="field"><label>Entscheidung bis</label><input type="date" name="entscheidung_bis" value="{{ v.entscheidung_bis or '' }}"></div>
-      </div>
-      <div class="field"><label>Bedarf / Ausgangslage</label><textarea name="bedarf" rows="5">{{ v.bedarf or '' }}</textarea></div>
-      <div class="field"><label>Spezifikation / Leistungsbeschreibung</label><textarea name="spezifikation" rows="9">{{ v.spezifikation or '' }}</textarea></div>
-      <div class="field"><label>Interne Notizen</label><textarea name="notizen" rows="3">{{ v.notizen or '' }}</textarea></div>
-      <button class="btn primary">Speichern</button>
+  <div class="doc">
+    <h3>Bedarf / Ausgangslage</h3>
+    <textarea class="bare autosize" form="vform" name="bedarf" placeholder="Was wird benötigt und warum?">{{ v.bedarf or '' }}</textarea>
+
+    <h3 id="anforderungen">Anforderungen</h3>
+    {% for a in anf %}
+    <form class="anf" method="post" action="{{ url_for('anforderung_speichern', aid=a.id) }}" data-autosave>
+      <span class="pm pm-{{ a.prio }}"></span>
+      <input name="text" value="{{ a.text }}">
+      <select name="prio" onchange="this.closest('.anf').querySelector('.pm').className='pm pm-'+this.value">{% for p in PRIOS %}<option {{ 'selected' if p==a.prio }}>{{ p }}</option>{% endfor %}</select>
+      <button class="btn ghost icon small x" name="aktion" value="loeschen" title="Entfernen">✕</button>
     </form>
+    {% endfor %}
+    <form class="add-line" method="post" action="{{ url_for('anforderung_neu', vid=v.id) }}">
+      <span class="faint">＋</span>
+      <input name="text" placeholder="Anforderung hinzufügen … (Enter)" {{ 'autofocus' if request.args.get('focus')=='anf' }}>
+      <select name="prio">{% for p in PRIOS %}<option>{{ p }}</option>{% endfor %}</select>
+    </form>
+
+    <h3>Spezifikation / Leistungsbeschreibung</h3>
+    <textarea class="bare autosize" form="vform" name="spezifikation" placeholder="Technische Details, Mengen, Rahmenbedingungen …">{{ v.spezifikation or '' }}</textarea>
+
+    <h3>Interne Notizen</h3>
+    <textarea class="bare autosize" form="vform" name="notizen" placeholder="Nur für dich – erscheint nicht in Anschreiben.">{{ v.notizen or '' }}</textarea>
   </div>
+
   <div>
-    <div class="panel">
-      <div class="kpis">
-        <div class="kpi"><div class="v">{{ teil|length }}</div><div class="l">Anbieter</div></div>
-        <div class="kpi"><div class="v">{{ angebote|length }}</div><div class="l">mit Angebot</div></div>
-        <div class="kpi"><div class="v">{{ ausw.minp|eur or '–' }}</div><div class="l">günstigstes Angebot</div></div>
-        <div class="kpi"><div class="v">{{ v.budget|eur or '–' }}</div><div class="l">Budget</div></div>
+    <div class="card flat">
+      <div class="props">
+        <label>Bereich</label><input class="bare" form="vform" name="bereich" value="{{ v.bereich or '' }}" list="bereiche" placeholder="–">
+        <label>Priorität</label><select class="bare" form="vform" name="prioritaet">{% for p in PRIORITAETEN %}<option {{ 'selected' if p==v.prioritaet }}>{{ p }}</option>{% endfor %}</select>
+        <label>Budget netto</label><input class="bare" form="vform" name="budget" value="{{ ('%.2f'|format(v.budget)).replace('.',',') if v.budget is not none else '' }}" inputmode="decimal" placeholder="–">
+        <label>Angebotsfrist</label><input class="bare" type="date" form="vform" name="angebotsfrist" value="{{ v.angebotsfrist or '' }}">
+        <label>Entscheidung</label><input class="bare" type="date" form="vform" name="entscheidung_bis" value="{{ v.entscheidung_bis or '' }}">
       </div>
+      <datalist id="bereiche">{% for b in bereiche %}<option>{{ b }}</option>{% endfor %}</datalist>
     </div>
-    <div class="panel" id="anforderungen">
-      <h2>Anforderungen</h2>
-      {% for a in anf %}
-      <form class="anf prio-{{ a.prio }}" method="post" action="{{ url_for('anforderung_speichern', aid=a.id) }}" style="padding-left:6px">
-        <input name="text" value="{{ a.text }}" data-autosubmit>
-        <select name="prio" data-autosubmit>{% for p in PRIOS %}<option {{ 'selected' if p==a.prio }}>{{ p }}</option>{% endfor %}</select>
-        <button class="btn ghost small" name="aktion" value="loeschen" title="Entfernen">✕</button>
-      </form>
-      {% else %}<p class="muted">Noch keine Anforderungen.</p>{% endfor %}
-      <form method="post" action="{{ url_for('anforderung_neu', vid=v.id) }}" style="margin-top:12px">
-        <textarea name="text" rows="2" placeholder="Neue Anforderung – mehrere Zeilen = mehrere Anforderungen" style="min-height:56px"></textarea>
-        <div class="row" style="margin-top:8px">
-          <select name="prio" style="width:auto">{% for p in PRIOS %}<option>{{ p }}</option>{% endfor %}</select>
-          <button class="btn">+ Hinzufügen</button>
-        </div>
-      </form>
+
+    <div class="card flat">
+      <div class="kv"><span>Anbieter</span><span>{{ teil|length }}</span></div>
+      <div class="kv"><span>Angebote</span><span>{{ angebote|length }}</span></div>
+      <div class="kv"><span>Bestes Angebot</span><b>{{ ausw.minp|eur or '–' }}</b></div>
+      {% if v.budget and ausw.minp %}{% set diff = v.budget - ausw.minp %}
+      <div class="kv"><span>vs. Budget</span><span style="color:{{ 'var(--green)' if diff >= 0 else 'var(--red)' }}">{{ ('+' if diff >= 0 else '−') ~ (diff|abs|eur) }}</span></div>{% endif %}
     </div>
-    <div class="panel">
-      <h2>Erinnerungen</h2>
+
+    <div class="card flat">
+      <h3>Erinnerungen</h3>
       {% for e in erinnerungen %}
-      <div class="row" style="padding:5px 0;{{ 'opacity:.5' if e.erledigt }}">
-        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><input type="checkbox" style="width:auto" {{ 'checked' if e.erledigt }} data-autosubmit></form>
-        <span class="frist {{ e.datum|frist if not e.erledigt }}">{{ e.datum|datum }}</span>
-        <span style="flex:1;{{ 'text-decoration:line-through' if e.erledigt }}">{{ e.text }}</span>
-        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost small" name="aktion" value="loeschen">✕</button></form>
+      <div class="row" style="padding:3px 0;gap:8px;flex-wrap:nowrap;{{ 'opacity:.45' if e.erledigt }}">
+        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><input type="checkbox" {{ 'checked' if e.erledigt }} data-autosubmit></form>
+        <span style="flex:1;font-size:13.5px;{{ 'text-decoration:line-through' if e.erledigt }}">{{ e.text }}<br><span class="frist {{ e.datum|frist if not e.erledigt }}">{{ e.datum|datum }}</span></span>
+        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost icon small" name="aktion" value="loeschen">✕</button></form>
       </div>
       {% endfor %}
-      <form method="post" action="{{ url_for('erinnerung_neu') }}" class="inline-form" style="margin-top:8px">
+      <form method="post" action="{{ url_for('erinnerung_neu') }}" style="margin-top:8px">
         <input type="hidden" name="vorgang_id" value="{{ v.id }}">
-        <div class="field" style="width:150px"><input type="date" name="datum" required></div>
-        <div class="field" style="flex:1;min-width:140px"><input name="text" placeholder="z. B. Budgetfreigabe einholen" required></div>
-        <button class="btn">+</button>
+        <input name="text" placeholder="Neue Erinnerung …" required style="margin-bottom:6px">
+        <div class="row" style="flex-wrap:nowrap"><input type="date" name="datum" required><button class="btn">＋</button></div>
       </form>
     </div>
   </div>
 </div>
 
 {% elif tab == 'anbieter' %}
-<div class="panel" style="margin-bottom:16px">
+<div class="row" style="margin-bottom:12px">
+  <span class="muted small">{{ teil|length }} Anbieter · {{ angebote|length }} mit Angebot</span>
+  <span class="spacer"></span>
+  <button class="btn primary small" data-toggle="#addv">＋ Anbieter hinzufügen</button>
+</div>
+<div id="addv" class="sheet" {{ '' if not teil else 'hidden' }} style="margin:0 0 16px">
   <form method="post" action="{{ url_for('teilnahme_neu', vid=v.id) }}" class="inline-form">
-    <div class="field" style="flex:1;min-width:240px"><label>Vorhandenen Anbieter hinzufügen</label>
-      <select name="anbieter_id">
-        <option value="">– auswählen –</option>
-        {% for a in verfuegbar %}<option value="{{ a.id }}">{{ a.firma }}{% if a.bereiche %} · {{ a.bereiche }}{% endif %}</option>{% endfor %}
-      </select></div>
-    <div class="muted" style="padding-bottom:8px">oder neu:</div>
-    <div class="field" style="flex:1;min-width:160px"><label>Firma</label><input name="neue_firma"></div>
-    <div class="field" style="flex:1;min-width:140px"><label>Ansprechpartner</label><input name="neuer_ansprechpartner"></div>
+    <div class="field" style="flex:1.3;min-width:220px"><label>Aus Anbieterliste</label>
+      <select name="anbieter_id"><option value="">– auswählen –</option>
+        {% for a in verfuegbar %}<option value="{{ a.id }}">{{ a.firma }}{% if a.bereiche %} · {{ a.bereiche }}{% endif %}</option>{% endfor %}</select></div>
+    <div class="faint" style="padding-bottom:8px">oder neu</div>
+    <div class="field" style="flex:1;min-width:150px"><label>Firma</label><input name="neue_firma"></div>
+    <div class="field" style="flex:1;min-width:130px"><label>Ansprechpartner</label><input name="neuer_ansprechpartner"></div>
     <div class="field" style="flex:1;min-width:160px"><label>E-Mail</label><input name="neue_email" type="email"></div>
-    <button class="btn primary">+ Hinzufügen</button>
+    <button class="btn primary">Hinzufügen</button>
   </form>
 </div>
 
+{% if teil %}
+<div class="list vendor">
 {% for t in teil %}
-<div class="tn" id="t{{ t.id }}">
-  <div class="tn-h">
-    <a class="firma" href="{{ url_for('anbieter', aid=t.anbieter_id) }}">{{ t.firma }}</a>
-    <span class="badge st-{{ t.status|slug }}">{{ t.status }}</span>
-    {% if t.ansprechpartner %}<span class="muted small">{{ t.ansprechpartner }}</span>{% endif %}
-    {% if t.email %}<a class="small" href="mailto:{{ t.email }}">{{ t.email }}</a>{% endif %}
-    {% if t.nachfassen_am and t.status in ('Angefragt','Rückfrage') %}<span class="frist {{ t.nachfassen_am|frist }}">nachfassen {{ t.nachfassen_am|datum }}</span>{% endif %}
-    <span class="spacer"></span>
-    <details class="menu">
-      <summary class="btn small">✉ Anschreiben ▾</summary>
-      <div>{% for a in anschreiben %}<a href="{{ url_for('anschreiben', tid=t.id, vorlage=a.id) }}">{{ a.name }}</a>{% endfor %}</div>
-    </details>
-    <form method="post" action="{{ url_for('teilnahme_entfernen', tid=t.id) }}" class="inline"><button class="btn ghost small danger" data-confirm="{{ t.firma }} aus diesem Vorgang entfernen (inkl. Angebote)?">Entfernen</button></form>
-  </div>
-  <div class="tn-b">
-    <form class="tn-form" method="post" action="{{ url_for('teilnahme_speichern', tid=t.id) }}">
-      <div><label>Status</label><select name="status">{% for s in TEILNAHME_STATUS %}<option {{ 'selected' if s==t.status }}>{{ s }}</option>{% endfor %}</select></div>
-      <div><label>Angefragt am</label><input type="date" name="angefragt_am" value="{{ t.angefragt_am or '' }}"></div>
-      <div><label>Nachfassen am</label><input type="date" name="nachfassen_am" value="{{ t.nachfassen_am or '' }}"></div>
-      <div><label>Notiz</label><input name="notizen" value="{{ t.notizen or '' }}"></div>
-      <div><button class="btn">Speichern</button></div>
-    </form>
-
-    {% for o in angebote.get(t.id, []) %}
-    <div class="angebot">
-      <span class="preis {{ 'best' if o.netto and o.netto == ausw.minp }}">{{ o.netto|eur or 'ohne Preis' }}</span>
-      <span>{{ o.bezeichnung or 'Angebot' }}</span>
-      <span class="muted small">Eingang {{ o.eingang_am|datum }}</span>
-      {% if o.gueltig_bis %}<span class="frist {{ o.gueltig_bis|frist }}">gültig bis {{ o.gueltig_bis|datum }}</span>{% endif %}
-      {% if o.lieferzeit %}<span class="muted small">Lieferzeit: {{ o.lieferzeit }}</span>{% endif %}
-      {% if o.datei_id %}<a class="small" href="{{ url_for('datei', did=o.datei_id) }}" target="_blank">📎 {{ o.originalname }}</a>{% endif %}
-      {% if o.notizen %}<span class="muted small">{{ o.notizen }}</span>{% endif %}
-      <span class="spacer"></span>
-      <form method="post" action="{{ url_for('angebot_loeschen', oid=o.id) }}" class="inline"><button class="btn ghost small" data-confirm="Angebot löschen?">✕</button></form>
-    </div>
-    {% endfor %}
-
-    <details style="margin-top:8px">
-      <summary class="btn small">+ Angebot erfassen</summary>
-      <form class="subform" method="post" enctype="multipart/form-data" action="{{ url_for('angebot_neu', tid=t.id) }}">
-        <div class="fields">
-          <div class="field"><label>Bezeichnung / Nr.</label><input name="bezeichnung" placeholder="z. B. AN-2026-117"></div>
-          <div class="field"><label>Betrag netto (€)</label><input name="netto" inputmode="decimal"></div>
-          <div class="field"><label>Eingang am</label><input type="date" name="eingang_am" value="{{ heute }}"></div>
-          <div class="field"><label>Gültig bis</label><input type="date" name="gueltig_bis"></div>
-          <div class="field"><label>Lieferzeit</label><input name="lieferzeit" placeholder="z. B. 6 Wochen"></div>
-        </div>
-        <div class="field"><label>Notiz</label><input name="notizen"></div>
-        <div class="field"><label>Angebots-PDF</label><input type="file" name="datei"></div>
-        <button class="btn primary">Angebot speichern</button>
+  {% set stufe = {'Vorgemerkt':0,'Angefragt':1,'Rückfrage':1,'Angebot erhalten':2,'Beauftragt':3,'Nicht berücksichtigt':3,'Abgesagt':0}[t.status] %}
+  {% set offs = angebote.get(t.id, []) %}
+  {% set preis = (offs|selectattr('netto')|first).netto if offs|selectattr('netto')|list else none %}
+  <div class="vrow" id="t{{ t.id }}">
+    <div class="item" style="{{ 'opacity:.55' if t.status in ('Abgesagt','Nicht berücksichtigt') }}">
+      <button class="toggle" data-toggle="#d{{ t.id }}" title="Details">›</button>
+      <div style="flex:1;min-width:0">
+        <div class="firma"><a href="{{ url_for('anbieter', aid=t.anbieter_id) }}" style="color:var(--text)">{{ t.firma }}</a></div>
+        <div class="sub">{{ t.ansprechpartner or '' }}{% if t.ansprechpartner and t.email %} · {% endif %}{{ t.email or '' }}
+          {% if t.nachfassen_am and t.status in ('Angefragt','Rückfrage') %} · <span class="frist {{ t.nachfassen_am|frist }}">nachfassen {{ t.nachfassen_am|tage }}</span>{% endif %}</div>
+      </div>
+      <div class="vsteps c-{{ t.status|slug }}" title="Angefragt → Angebot → Entscheidung">{% for i in range(3) %}<i class="{{ 'on' if i < stufe }}"></i>{% endfor %}</div>
+      <form method="post" action="{{ url_for('teilnahme_speichern', tid=t.id) }}">
+        <input type="hidden" name="angefragt_am" value="{{ t.angefragt_am or '' }}"><input type="hidden" name="nachfassen_am" value="{{ t.nachfassen_am or '' }}"><input type="hidden" name="notizen" value="{{ t.notizen or '' }}">
+        <select name="status" class="stat-sel c-{{ t.status|slug }}" data-autosubmit>{% for s in TEILNAHME_STATUS %}<option {{ 'selected' if s==t.status }}>{{ s }}</option>{% endfor %}</select>
       </form>
-    </details>
+      <div class="price {{ 'best' if preis and preis == ausw.minp }}">{{ preis|eur if preis else '' }}</div>
+      <details class="menu">
+        <summary class="btn ghost icon">⋯</summary>
+        <div>
+          <div class="lbl">Anschreiben</div>
+          {% for a in anschreiben %}<a href="{{ url_for('anschreiben', tid=t.id, vorlage=a.id) }}">{{ a.name }}</a>{% endfor %}
+          <div class="sep"></div>
+          <a href="#t{{ t.id }}" data-open="#d{{ t.id }},#o{{ t.id }}" data-focus="#o{{ t.id }}">Angebot erfassen</a>
+          <form method="post" action="{{ url_for('teilnahme_entfernen', tid=t.id) }}"><button data-confirm="{{ t.firma }} aus diesem Vorgang entfernen (inkl. Angebote)?">Aus Vorgang entfernen</button></form>
+        </div>
+      </details>
+    </div>
+    <div class="det" id="d{{ t.id }}" hidden>
+      <form class="fields" method="post" action="{{ url_for('teilnahme_speichern', tid=t.id) }}" data-autosave>
+        <input type="hidden" name="status" value="{{ t.status }}">
+        <div class="field"><label>Angefragt am</label><input type="date" name="angefragt_am" value="{{ t.angefragt_am or '' }}"></div>
+        <div class="field"><label>Nachfassen am</label><input type="date" name="nachfassen_am" value="{{ t.nachfassen_am or '' }}"></div>
+        <div class="field"><label>Notiz</label><input name="notizen" value="{{ t.notizen or '' }}" placeholder="–"></div>
+      </form>
+      <h3 style="margin-top:4px">Angebote</h3>
+      {% for o in offs %}
+      <div class="offer">
+        <span class="p {{ 'best' if o.netto and o.netto == ausw.minp }}" style="{{ 'color:var(--green)' if o.netto and o.netto == ausw.minp }}">{{ o.netto|eur or 'ohne Preis' }}</span>
+        <span>{{ o.bezeichnung or 'Angebot' }}</span>
+        <span class="faint small">Eingang {{ o.eingang_am|datum }}</span>
+        {% if o.gueltig_bis %}<span class="frist {{ o.gueltig_bis|frist }}">gültig bis {{ o.gueltig_bis|datum }}</span>{% endif %}
+        {% if o.lieferzeit %}<span class="muted small">Lieferzeit {{ o.lieferzeit }}</span>{% endif %}
+        {% if o.datei_id %}<a class="small" href="{{ url_for('datei', did=o.datei_id) }}" target="_blank">📎 {{ o.originalname }}</a>{% endif %}
+        {% if o.notizen %}<span class="muted small">{{ o.notizen }}</span>{% endif %}
+        <span class="spacer"></span>
+        <form method="post" action="{{ url_for('angebot_loeschen', oid=o.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Angebot löschen?">✕</button></form>
+      </div>
+      {% else %}<div class="faint small" style="padding:4px 0">Noch kein Angebot.</div>{% endfor %}
+      <button class="btn small" style="margin-top:8px" data-toggle="#o{{ t.id }}">＋ Angebot erfassen</button>
+      <form class="sheet" hidden id="o{{ t.id }}" method="post" enctype="multipart/form-data" action="{{ url_for('angebot_neu', tid=t.id) }}">
+        <div class="fields" style="grid-template-columns:repeat(5,minmax(110px,1fr))">
+          <div class="field"><label>Betrag netto €</label><input name="netto" inputmode="decimal" placeholder="0,00"></div>
+          <div class="field"><label>Bezeichnung / Nr.</label><input name="bezeichnung"></div>
+          <div class="field"><label>Eingang</label><input type="date" name="eingang_am" value="{{ heute }}"></div>
+          <div class="field"><label>Gültig bis</label><input type="date" name="gueltig_bis"></div>
+          <div class="field"><label>Lieferzeit</label><input name="lieferzeit"></div>
+        </div>
+        <div class="inline-form">
+          <div class="field" style="flex:1"><label>Notiz</label><input name="notizen"></div>
+          <div class="field" style="flex:1"><label>Angebots-PDF</label><input type="file" name="datei"></div>
+          <button class="btn primary">Angebot speichern</button>
+        </div>
+      </form>
+    </div>
   </div>
-</div>
-{% else %}
-<div class="panel empty">Noch keine Anbieter in diesem Vorgang.</div>
 {% endfor %}
+</div>
+{% endif %}
 
 {% elif tab == 'bewertung' %}
-<div class="grid2">
-  <div class="panel">
-    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Bewertungsmatrix</h2><span class="spacer"></span>
-      <a class="btn small" href="{{ url_for('vergleich_druck', vid=v.id) }}" target="_blank">Drucken</a></div>
+<div class="grid2" style="grid-template-columns:minmax(0,1fr) 380px">
+  <div>
     {% if not ausw.krit %}
-      <p class="muted">Lege rechts Kriterien an – oder übernimm einen Vorschlag.</p>
+      <div class="card flat empty">Lege rechts Bewertungskriterien an – oder übernimm den Vorschlag.</div>
     {% elif not ausw.teil %}
-      <p class="muted">Noch keine angefragten Anbieter. (Anbieter mit Status „Vorgemerkt“ oder „Abgesagt“ werden hier nicht bewertet.)</p>
+      <div class="card flat empty">Noch keine angefragten Anbieter. Vorgemerkte oder abgesagte Anbieter werden nicht bewertet.</div>
     {% else %}
     <form method="post" action="{{ url_for('bewertung_speichern', vid=v.id) }}">
-    <div style="overflow-x:auto">
+    <div class="list" style="overflow-x:auto">
     <table class="matrix">
       <thead><tr><th>Kriterium</th><th>Gewicht</th>
-        {% for t in ausw.teil %}<th class="{{ 'sieger' if ausw.rang.get(t.id)==1 }}">{{ t.firma }}</th>{% endfor %}</tr></thead>
+        {% for t in ausw.teil %}<th class="{{ 'win' if ausw.rang.get(t.id)==1 }}">{{ t.firma }}</th>{% endfor %}</tr></thead>
       <tbody>
-        <tr><td class="muted">Angebotspreis (netto)</td><td></td>
-          {% for t in ausw.teil %}<td class="nowrap {{ 'sieger' if ausw.rang.get(t.id)==1 }}">{{ ausw.preise[t.id]|eur or '–' }}</td>{% endfor %}</tr>
+        <tr><td class="muted">Preis netto</td><td></td>
+          {% for t in ausw.teil %}<td class="nowrap {{ 'win' if ausw.rang.get(t.id)==1 }}">{{ ausw.preise[t.id]|eur or '–' }}</td>{% endfor %}</tr>
         {% for k in ausw.krit %}
-        <tr><td>{{ k.name }}{% if k.typ=='preis' %} <span class="muted small">(automatisch)</span>{% endif %}</td>
+        <tr><td>{{ k.name }}</td>
           <td class="muted">{{ (100*k.gewicht/ausw.summe_gew)|round|int }} %</td>
           {% for t in ausw.teil %}{% set w = ausw.zellen[(k.id, t.id)] %}
-          <td class="{{ 'sieger' if ausw.rang.get(t.id)==1 }}">
+          <td class="{{ 'win' if ausw.rang.get(t.id)==1 }}">
             {% if k.typ=='preis' %}<span class="auto">{{ w if w is not none else '–' }}</span>
-            {% else %}<input name="p_{{ k.id }}_{{ t.id }}" value="{{ ('%g'|format(w)) if w is not none else '' }}" inputmode="decimal" placeholder="0–10">{% endif %}
+            {% else %}<input name="p_{{ k.id }}_{{ t.id }}" value="{{ ('%g'|format(w)) if w is not none else '' }}" inputmode="decimal" placeholder="–">{% endif %}
           </td>{% endfor %}
         </tr>
         {% endfor %}
       </tbody>
-      <tfoot><tr><td>Gesamt (0–10)</td><td></td>
+      <tfoot><tr><td>Gesamt</td><td></td>
         {% for t in ausw.teil %}{% set gs = ausw.gesamt[t.id] %}
-        <td class="{{ 'sieger' if ausw.rang.get(t.id)==1 }}">
-          {{ gs.score if gs.score is not none else '–' }}{% if ausw.rang.get(t.id) %}<span class="rang">{{ ausw.rang[t.id] }}</span>{% endif %}
+        <td class="{{ 'win' if ausw.rang.get(t.id)==1 }}">
+          {{ gs.score if gs.score is not none else '–' }}{% if ausw.rang.get(t.id) %}<span class="rank">{{ ausw.rang[t.id] }}</span>{% endif %}
           {% if gs.score is not none %}<div class="bar"><span style="width:{{ gs.score*10 }}%"></span></div>{% endif %}
-          {% if not gs.vollst %}<div class="small muted" style="font-weight:400">unvollständig</div>{% endif %}
+          {% if not gs.vollst %}<div class="small faint" style="font-weight:400">unvollständig</div>{% endif %}
         </td>{% endfor %}</tr></tfoot>
     </table>
     </div>
     <div class="row" style="margin-top:14px"><button class="btn primary">Bewertung speichern</button>
-      <span class="muted small">Punkte 0–10. Preis-Kriterium: günstigstes Angebot = 10, andere anteilig.</span></div>
+      <span class="muted small">Punkte 0–10 · Preis: günstigstes = 10, andere anteilig</span>
+      <span class="spacer"></span><a class="btn small ghost" href="{{ url_for('vergleich_druck', vid=v.id) }}" target="_blank">Drucken</a></div>
     </form>
     {% endif %}
   </div>
-  <div class="panel">
-    <h2>Kriterien</h2>
+  <div class="card flat">
+    <h3>Kriterien & Gewichtung</h3>
     {% for k in ausw.krit %}
     <form class="anf" method="post" action="{{ url_for('kriterium_speichern', kid=k.id) }}">
-      <input name="name" value="{{ k.name }}" data-autosubmit style="flex:1">
-      <input name="gewicht" value="{{ '%g'|format(k.gewicht) }}" data-autosubmit style="width:60px;text-align:center" title="Gewicht">
-      <select name="typ" data-autosubmit style="width:100px"><option value="manuell" {{ 'selected' if k.typ=='manuell' }}>manuell</option><option value="preis" {{ 'selected' if k.typ=='preis' }}>Preis (auto)</option></select>
-      <button class="btn ghost small" name="aktion" value="loeschen">✕</button>
+      <input name="name" value="{{ k.name }}" data-autosubmit style="border:none;background:transparent;padding:6px 4px">
+      <input name="gewicht" value="{{ '%g'|format(k.gewicht) }}" data-autosubmit style="width:46px;text-align:center;border:none;background:#fff;padding:4px" title="Gewicht">
+      <select name="typ" data-autosubmit style="width:92px"><option value="manuell" {{ 'selected' if k.typ=='manuell' }}>manuell</option><option value="preis" {{ 'selected' if k.typ=='preis' }}>Preis auto</option></select>
+      <button class="btn ghost icon small x" name="aktion" value="loeschen">✕</button>
     </form>
     {% endfor %}
-    <form method="post" action="{{ url_for('kriterium_neu', vid=v.id) }}" class="inline-form" style="margin-top:12px">
-      <div class="field" style="flex:1"><input name="name" placeholder="Neues Kriterium"></div>
-      <div class="field" style="width:70px"><input name="gewicht" placeholder="Gew." value="10"></div>
-      <div class="field" style="width:110px"><select name="typ"><option value="manuell">manuell</option><option value="preis">Preis (auto)</option></select></div>
-      <button class="btn">+</button>
+    <form class="add-line" method="post" action="{{ url_for('kriterium_neu', vid=v.id) }}">
+      <span class="faint">＋</span><input name="name" placeholder="Kriterium hinzufügen …">
+      <input name="gewicht" value="10" style="width:46px;text-align:center" title="Gewicht">
+      <input type="hidden" name="typ" value="manuell">
     </form>
     {% if not ausw.krit %}
-    <form method="post" action="{{ url_for('kriterium_neu', vid=v.id) }}" style="margin-top:12px">
-      <button class="btn small" name="vorschlag" value="1">Vorschlag übernehmen: Preis 40 · Anforderungen 30 · Service 15 · Referenzen 15</button>
+    <form method="post" action="{{ url_for('kriterium_neu', vid=v.id) }}" style="margin-top:14px">
+      <button class="btn small" name="vorschlag" value="1">Vorschlag: Preis 40 · Anforderungen 30 · Service 15 · Referenzen 15</button>
     </form>
     {% endif %}
-    <p class="muted small" style="margin-top:14px">Gewichte sind relativ (werden automatisch auf 100 % umgerechnet).</p>
+    <p class="faint small" style="margin-top:12px">Gewichte sind relativ und werden auf 100 % umgerechnet.</p>
   </div>
 </div>
 
 {% elif tab == 'dateien' %}
-<div class="panel" style="margin-bottom:16px">
-  <form method="post" enctype="multipart/form-data" action="{{ url_for('datei_neu', vid=v.id) }}" class="inline-form">
+<form class="sheet" style="margin:0 0 16px" method="post" enctype="multipart/form-data" action="{{ url_for('datei_neu', vid=v.id) }}">
+  <div class="inline-form">
     <div class="field" style="flex:2;min-width:220px"><label>Dateien</label><input type="file" name="datei" multiple required></div>
     <div class="field" style="width:170px"><label>Kategorie</label><select name="kategorie">{% for k in DATEI_KAT %}<option>{{ k }}</option>{% endfor %}</select></div>
-    <div class="field" style="width:200px"><label>Anbieter (optional)</label><select name="teilnahme_id"><option value="">–</option>{% for t in teil %}<option value="{{ t.id }}">{{ t.firma }}</option>{% endfor %}</select></div>
+    <div class="field" style="width:200px"><label>Anbieter</label><select name="teilnahme_id"><option value="">–</option>{% for t in teil %}<option value="{{ t.id }}">{{ t.firma }}</option>{% endfor %}</select></div>
     <button class="btn primary">Hochladen</button>
-  </form>
-</div>
-<div class="panel" style="padding:6px 8px">
+  </div>
+</form>
+<div class="list">
 <table>
-  <thead><tr><th>Datei</th><th>Kategorie</th><th>Anbieter</th><th>Größe</th><th>Hochgeladen</th><th></th></tr></thead>
+  <thead><tr><th>Datei</th><th>Kategorie</th><th>Anbieter</th><th>Größe</th><th>Datum</th><th></th></tr></thead>
   <tbody>
   {% for d in dateien %}
-  <tr><td><a href="{{ url_for('datei', did=d.id) }}" target="_blank">📎 {{ d.originalname }}</a></td>
-    <td><span class="badge">{{ d.kategorie }}</span></td><td>{{ d.firma or '' }}</td>
+  <tr><td><a href="{{ url_for('datei', did=d.id) }}" target="_blank">{{ d.originalname }}</a></td>
+    <td><span class="tag">{{ d.kategorie }}</span></td><td>{{ d.firma or '' }}</td>
     <td class="muted">{{ d.groesse|groesse }}</td><td class="muted">{{ d.hochgeladen_am|datum }}</td>
-    <td class="right nowrap"><a class="btn ghost small" href="{{ url_for('datei', did=d.id, download=1) }}">⬇</a>
-      <form method="post" action="{{ url_for('datei_loeschen', did=d.id) }}" class="inline"><button class="btn ghost small" data-confirm="Datei löschen?">✕</button></form></td></tr>
+    <td class="right nowrap"><a class="btn ghost icon small" href="{{ url_for('datei', did=d.id, download=1) }}" title="Herunterladen">⬇</a>
+      <form method="post" action="{{ url_for('datei_loeschen', did=d.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Datei löschen?">✕</button></form></td></tr>
   {% else %}<tr><td colspan="6" class="empty">Noch keine Dateien.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div>
 
 {% elif tab == 'verlauf' %}
-<div class="panel">
-  <ul class="timeline">
-    {% for l in verlauf %}<li><span class="z">{{ l.zeit|datum }}</span><span>{{ l.text }}</span></li>{% endfor %}
-  </ul>
-</div>
+<ul class="timeline">
+  {% for l in verlauf %}<li><span class="z">{{ l.zeit|datum }}</span><span>{{ l.text }}</span></li>{% endfor %}
+</ul>
 {% endif %}
 {% endblock %}

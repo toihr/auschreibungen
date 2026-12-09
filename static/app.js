@@ -1,75 +1,95 @@
-// Auto-Submit für Selects/Inputs mit data-autosubmit
+// ---------- Hilfen ----------
+const $ = (s, el = document) => el.querySelector(s);
+const toast = (txt = '✓ Gespeichert', err = false) => {
+  const t = $('#toast'); if (!t) return;
+  t.textContent = txt; t.style.color = err ? '#d70015' : '';
+  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1400);
+};
+
+// Auto-Submit (normaler Reload) für Elemente mit data-autosubmit
 document.addEventListener('change', e => {
   if (e.target.matches('[data-autosubmit]')) e.target.form.submit();
 });
 
-// Bestätigung vor Löschaktionen
+// ---------- Autosave: Formulare mit data-autosave speichern im Hintergrund ----------
+const timers = new WeakMap();
+async function autosave(form) {
+  if (!form.checkValidity()) return;
+  try {
+    const r = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'X-Autosave': '1' } });
+    toast(r.ok ? '✓ Gespeichert' : 'Speichern fehlgeschlagen', !r.ok);
+  } catch { toast('Speichern fehlgeschlagen', true); }
+}
+function schedule(form, ms) {
+  clearTimeout(timers.get(form));
+  timers.set(form, setTimeout(() => autosave(form), ms));
+}
+document.addEventListener('input', e => {
+  const f = e.target.form; if (f && f.hasAttribute('data-autosave')) schedule(f, 800);
+});
+document.addEventListener('change', e => {
+  const f = e.target.form; if (f && f.hasAttribute('data-autosave')) schedule(f, 50);
+});
 document.addEventListener('submit', e => {
-  const msg = e.submitter && e.submitter.dataset.confirm || e.target.dataset.confirm;
-  if (msg && !confirm(msg)) e.preventDefault();
+  const sub = e.submitter;
+  const msg = (sub && sub.dataset.confirm) || e.target.dataset.confirm;
+  if (msg && !confirm(msg)) { e.preventDefault(); return; }
+  if (e.target.hasAttribute('data-autosave') && !(sub && sub.name === 'aktion')) {
+    e.preventDefault(); schedule(e.target, 0);
+    document.activeElement?.blur?.();
+  }
 });
 
-// Menüs (details.menu) schließen bei Klick außerhalb
+// ---------- Textareas wachsen mit ----------
+const grow = ta => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
+document.querySelectorAll('textarea.autosize').forEach(ta => { grow(ta); ta.addEventListener('input', () => grow(ta)); });
+
+// ---------- Auf-/Zuklappen ----------
+function setOpen(panel, open) {
+  panel.hidden = !open;
+  const btn = document.querySelector(`[data-toggle="#${panel.id}"].toggle`);
+  if (btn) btn.classList.toggle('open', open);
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-toggle]');
+  if (t) { e.preventDefault(); const p = $(t.dataset.toggle); setOpen(p, p.hidden); return; }
+  const o = e.target.closest('[data-open]');
+  if (o) {
+    e.preventDefault(); o.dataset.open.split(',').forEach(sel => setOpen($(sel), true));
+    o.closest('details')?.removeAttribute('open');
+    const f = o.dataset.focus && $(o.dataset.focus);
+    if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.querySelector('input')?.focus(); }
+  }
+});
+// Anker #t123 -> Details dieses Anbieters öffnen
+if (location.hash.startsWith('#t')) {
+  const d = $('#d' + location.hash.slice(2)); if (d) setOpen(d, true);
+}
+
+// Menüs schließen bei Klick außerhalb
 document.addEventListener('click', e => {
   document.querySelectorAll('details.menu[open]').forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); });
 });
 
-// Kanban Drag & Drop
-(function () {
-  let dragged = null;
-  document.querySelectorAll('.card[draggable]').forEach(c => {
-    c.addEventListener('dragstart', e => { dragged = c; c.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
-    c.addEventListener('dragend', () => { c.classList.remove('dragging'); dragged = null; });
-  });
-  document.querySelectorAll('.col[data-status]').forEach(col => {
-    col.addEventListener('dragover', e => { e.preventDefault(); col.classList.add('over'); });
-    col.addEventListener('dragleave', () => col.classList.remove('over'));
-    col.addEventListener('drop', async e => {
-      e.preventDefault(); col.classList.remove('over');
-      if (!dragged) return;
-      const from = dragged.closest('.col');
-      if (from === col) return;
-      const card = dragged;
-      const res = await fetch(`/vorgang/${card.dataset.id}/status`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: col.dataset.status })
-      });
-      if (!res.ok) return alert('Status konnte nicht geändert werden.');
-      col.querySelector('.empty')?.remove();
-      col.querySelector('.cards').appendChild(card);
-      [from, col].forEach(c => c.querySelector('.n').textContent = c.querySelectorAll('.card').length);
-    });
-  });
-})();
-
-// Kopieren-Buttons: data-copy="#selector"
+// ---------- Anschreiben ----------
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-copy]');
-  if (!b) return;
-  const el = document.querySelector(b.dataset.copy);
-  const txt = el.value ?? el.textContent;
-  try { await navigator.clipboard.writeText(txt); }
-  catch { el.select?.(); document.execCommand('copy'); }
-  const old = b.textContent; b.textContent = '✓ Kopiert'; setTimeout(() => b.textContent = old, 1400);
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  const el = $(b.dataset.copy); const txt = el.value ?? el.textContent;
+  try { await navigator.clipboard.writeText(txt); } catch { el.select?.(); document.execCommand('copy'); }
+  toast('✓ In Zwischenablage kopiert');
 });
-
-// E-Mail öffnen aus Anschreiben
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-mailto]');
-  if (!b) return;
-  const to = b.dataset.mailto;
-  const subj = document.querySelector('#betreff').value;
-  const body = document.querySelector('#text').value;
-  if (body.length > 1800 && !confirm('Der Text ist lang – manche Mailprogramme kürzen ihn beim Öffnen. Tipp: „Text kopieren“ und einfügen. Trotzdem öffnen?')) return;
+  const b = e.target.closest('[data-mailto]'); if (!b) return;
+  const to = $('#an')?.value || b.dataset.mailto;
+  const subj = $('#betreff').value, body = $('#text').value;
+  if (body.length > 1800 && !confirm('Der Text ist lang – manche Mailprogramme kürzen ihn. Tipp: „Text kopieren“ und einfügen. Trotzdem öffnen?')) return;
   location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
 });
 
 // Platzhalter in Vorlagen-Editor einfügen
 document.addEventListener('click', e => {
-  const c = e.target.closest('.ph code');
-  if (!c) return;
-  const ta = document.querySelector('#inhalt');
-  const s = ta.selectionStart, t = c.textContent;
+  const c = e.target.closest('.ph code'); if (!c) return;
+  const ta = $('#inhalt'); const s = ta.selectionStart, t = c.textContent;
   ta.value = ta.value.slice(0, s) + t + ta.value.slice(ta.selectionEnd);
   ta.focus(); ta.selectionStart = ta.selectionEnd = s + t.length;
 });

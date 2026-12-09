@@ -1,50 +1,41 @@
 {% extends "base.html" %}
 {% block title %}Fristen{% endblock %}
 {% block content %}
-<div class="row" style="margin-bottom:16px"><h1>Fristen &amp; Erinnerungen</h1><span class="spacer"></span>
-  <a class="btn" href="{{ url_for('fristen_ics') }}">📅 Als Kalender exportieren (.ics)</a></div>
+<div class="page-h"><div><h1>Fristen</h1><div class="sub">Angebotsfristen, Nachfass-Termine, Angebotsgültigkeit und eigene Erinnerungen</div></div>
+  <span class="spacer"></span><a class="btn" href="{{ url_for('fristen_ics') }}">In Kalender exportieren</a></div>
 <div class="grid2">
 <div>
 {% for name, items in gruppen %}{% if items %}
-<div class="panel">
-  <h2>{{ name }} <span class="muted" style="font-weight:500">{{ items|length }}</span></h2>
-  <table><tbody>
+<h3 style="margin:18px 0 8px;{{ 'color:var(--red)' if name=='Überfällig' }}">{{ name }} · {{ items|length }}</h3>
+<div class="list agenda">
   {% for i in items %}
-  <tr>
-    <td class="nowrap" style="width:110px"><span class="frist {{ i.datum|frist }}">{{ i.datum|datum }}</span></td>
-    <td class="nowrap small muted" style="width:140px">{{ i.art }}</td>
-    <td>{% if i.vid %}<a href="{{ url_for('vorgang', vid=i.vid) }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}</td>
-    <td class="right nowrap">{% if i.eid %}
-      <form method="post" action="{{ url_for('erinnerung_aendern', eid=i.eid) }}" class="inline"><button class="btn small" title="erledigt">✓</button></form>
+  <div class="item">
+    <span class="d frist {{ i.datum|frist }}">{{ i.datum|datum }}</span>
+    <span class="a">{{ i.art }}</span>
+    <span style="flex:1">{% if i.vid %}<a href="{{ url_for('vorgang', vid=i.vid) }}" style="color:var(--text)">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}</span>
+    {% if i.eid %}
       <form method="post" action="{{ url_for('erinnerung_aendern', eid=i.eid) }}" class="inline"><input type="hidden" name="tage" value="7"><button class="btn ghost small" name="aktion" value="verschieben">+7 Tage</button></form>
-    {% endif %}</td>
-  </tr>
+      <form method="post" action="{{ url_for('erinnerung_aendern', eid=i.eid) }}" class="inline"><button class="btn small">Erledigt</button></form>
+    {% endif %}
+  </div>
   {% endfor %}
-  </tbody></table>
 </div>
 {% endif %}{% endfor %}
-{% if not gruppen|map(attribute=1)|select|list %}<div class="panel empty">Keine offenen Fristen. 🎉</div>{% endif %}
+{% if not gruppen|map(attribute=1)|select|list %}<div class="card flat empty">Keine offenen Fristen.</div>{% endif %}
 </div>
 <div>
-  <form class="panel" method="post" action="{{ url_for('erinnerung_neu') }}">
-    <h2>Neue Erinnerung</h2>
-    <div class="field"><label>Datum</label><input type="date" name="datum" required></div>
-    <div class="field"><label>Text</label><input name="text" required></div>
-    <div class="field"><label>Vorgang (optional)</label><select name="vorgang_id"><option value="">–</option>{% for v in vorgaenge %}<option value="{{ v.id }}">{{ v.titel }}</option>{% endfor %}</select></div>
-    <button class="btn primary">Anlegen</button>
+  <form class="card flat" method="post" action="{{ url_for('erinnerung_neu') }}">
+    <h3>Neue Erinnerung</h3>
+    <div class="field"><input name="text" placeholder="Was?" required></div>
+    <div class="field"><input type="date" name="datum" required></div>
+    <div class="field"><select name="vorgang_id"><option value="">Kein Vorgang</option>{% for v in vorgaenge %}<option value="{{ v.id }}">{{ v.titel }}</option>{% endfor %}</select></div>
+    <button class="btn primary">Hinzufügen</button>
   </form>
-  <div class="panel">
-    <h3>Was hier automatisch erscheint</h3>
-    <ul class="small muted" style="margin:0;padding-left:18px">
-      <li>Angebotsfristen offener Vorgänge</li><li>„Entscheidung bis“-Termine</li>
-      <li>Nachfass-Termine bei angefragten Anbietern</li><li>Ablauf der Angebotsgültigkeit</li><li>Eigene Erinnerungen</li>
-    </ul>
-  </div>
   {% if erledigt %}
-  <div class="panel"><h3>Zuletzt erledigt</h3>
-    {% for e in erledigt %}<div class="small muted" style="padding:3px 0">
-      <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost small" title="wieder öffnen">↺</button></form>
-      {{ e.datum|datum }} – {{ e.text }}</div>{% endfor %}
+  <div class="card flat"><h3>Zuletzt erledigt</h3>
+    {% for e in erledigt %}<div class="row small muted" style="flex-wrap:nowrap;gap:6px">
+      <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost icon small" title="Wieder öffnen">↺</button></form>
+      <span style="text-decoration:line-through">{{ e.text }}</span></div>{% endfor %}
   </div>{% endif %}
 </div>
 </div>

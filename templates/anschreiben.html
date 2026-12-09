@@ -1,33 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Anschreiben – {{ t.firma }}{% endblock %}
 {% block content %}
-<a class="small muted" href="{{ url_for('vorgang', vid=v.id, tab='anbieter') }}#t{{ t.id }}">← {{ v.titel }}</a>
-<h1>Anschreiben an {{ t.firma }}</h1>
-<div class="grid2" style="grid-template-columns:240px minmax(0,1fr);margin-top:16px">
-  <div class="panel vlist">
+<div class="crumb"><a href="{{ url_for('vorgang', vid=v.id) }}">{{ v.titel }}</a><span>›</span><a href="{{ url_for('vorgang', vid=v.id, tab='anbieter') }}#t{{ t.id }}">{{ t.firma }}</a></div>
+<div class="page-h"><h1>Anschreiben</h1></div>
+<div class="grid2" style="grid-template-columns:200px minmax(0,1fr);gap:28px">
+  <div class="vlist">
     <h3>Vorlage</h3>
     {% for x in vorlagen %}<a href="?vorlage={{ x.id }}" class="{{ 'on' if vl and x.id==vl.id }}">{{ x.name }}</a>{% endfor %}
-    <p class="small muted" style="margin-top:12px"><a href="{{ url_for('vorlagen') }}">Vorlagen bearbeiten →</a></p>
+    <a href="{{ url_for('vorlagen') }}" class="small" style="color:var(--text2);margin-top:10px">Vorlagen bearbeiten …</a>
   </div>
-  <div class="panel letter">
-    <div class="field"><label>An</label><input id="an" value="{{ t.email or '' }}" placeholder="E-Mail-Adresse fehlt beim Anbieter"></div>
-    <div class="field"><label>Betreff</label><div class="row"><input id="betreff" value="{{ betreff }}" style="flex:1"><button type="button" class="btn small" data-copy="#betreff">Kopieren</button></div></div>
-    <div class="field"><label>Text (hier noch frei anpassbar)</label><textarea id="text">{{ text }}</textarea></div>
-    <div class="row">
-      <button type="button" class="btn primary" data-copy="#text">Text kopieren</button>
-      <button type="button" class="btn" data-mailto="{{ t.email or '' }}">In E-Mail-Programm öffnen</button>
-      <span class="spacer"></span>
+  <div class="letter">
+    <div class="card">
+      <div class="props" style="grid-template-columns:70px 1fr;margin-bottom:10px">
+        <label>An</label><input class="bare" id="an" value="{{ t.email or '' }}" placeholder="E-Mail-Adresse fehlt">
+        <label>Betreff</label><input class="bare" id="betreff" value="{{ betreff }}" style="font-weight:600">
+      </div>
+      <textarea id="text" style="border-color:var(--sep2)">{{ text }}</textarea>
+      <div class="row" style="margin-top:14px">
+        <button type="button" class="btn primary" data-mailto="{{ t.email or '' }}">In Mail-Programm öffnen</button>
+        <button type="button" class="btn" data-copy="#text">Text kopieren</button>
+        <button type="button" class="btn ghost" data-copy="#betreff">Betreff kopieren</button>
+      </div>
     </div>
-    <form method="post" action="{{ url_for('als_versendet', tid=t.id) }}" class="inline-form" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line2)">
+    <form method="post" action="{{ url_for('als_versendet', tid=t.id) }}" class="card flat inline-form" style="margin-top:16px">
       <input type="hidden" name="vorlage_name" value="{{ vl.name if vl else '' }}">
+      <div style="flex:1;min-width:220px"><div style="font-weight:600">Verschickt?</div>
+        <div class="muted small">{% if vl and vl.name=='Absage' %}Setzt {{ t.firma }} auf „Nicht berücksichtigt“.
+        {% elif vl and vl.name=='Auftragserteilung' %}Setzt {{ t.firma }} auf „Beauftragt“.
+        {% else %}Setzt {{ t.firma }} auf „Angefragt“ und erinnert dich ans Nachfassen.{% endif %}</div></div>
       {% if vl and vl.name not in ('Absage','Auftragserteilung') %}
-      <div class="field" style="width:170px"><label>Nachfassen am</label><input type="date" name="nachfassen_am" value="{{ nachfassen }}"></div>
+      <div class="field" style="width:160px"><label>Nachfassen am</label><input type="date" name="nachfassen_am" value="{{ nachfassen }}"></div>
       {% endif %}
-      <button class="btn">✓ Als versendet markieren</button>
-      <span class="muted small" style="padding-bottom:8px">
-        {% if vl and vl.name=='Absage' %}setzt Anbieter auf „Nicht berücksichtigt“
-        {% elif vl and vl.name=='Auftragserteilung' %}setzt Anbieter auf „Beauftragt“
-        {% else %}setzt Anbieter auf „Angefragt“ und legt die Nachfass-Frist an{% endif %}</span>
+      <button class="btn primary">Als versendet markieren</button>
     </form>
   </div>
 </div>

@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Anbieter{% endblock %}
 {% block content %}
-<div class="row" style="margin-bottom:16px"><h1>Anbieter</h1>
-  <form method="get" style="margin-left:16px"><input type="search" name="q" value="{{ such }}" placeholder="Firma, Bereich, Kontakt …" style="width:280px"></form>
-  <span class="spacer"></span><a class="btn primary" href="{{ url_for('anbieter') }}">+ Neuer Anbieter</a></div>
-<div class="panel" style="padding:6px 8px">
-<table><thead><tr><th>Firma</th><th>Bereiche</th><th>Ansprechpartner</th><th>Kontakt</th><th>Vorgänge</th><th>Aufträge</th></tr></thead><tbody>
-{% for a in anbieter %}
-<tr><td><a href="{{ url_for('anbieter', aid=a.id) }}"><b>{{ a.firma }}</b></a></td>
-<td>{% for b in (a.bereiche or '').split(',') if b.strip() %}<span class="tag">{{ b.strip() }}</span> {% endfor %}</td>
-<td>{{ a.ansprechpartner or '' }}</td>
-<td class="small">{% if a.email %}<a href="mailto:{{ a.email }}">{{ a.email }}</a>{% endif %}{% if a.telefon %}<div class="muted">{{ a.telefon }}</div>{% endif %}</td>
-<td>{{ a.n_vorgaenge }}</td><td>{{ a.n_auftraege }}</td></tr>
-{% else %}<tr><td colspan="6" class="empty">Keine Anbieter gefunden.</td></tr>{% endfor %}
-</tbody></table></div>
+<div class="page-h"><div><h1>Anbieter</h1><div class="sub">{{ anbieter|length }} Firmen</div></div><span class="spacer"></span>
+  <form method="get"><input type="search" name="q" value="{{ such }}" placeholder="Firma, Bereich, Kontakt …" style="width:260px"></form>
+  <a class="btn primary" href="{{ url_for('anbieter') }}">＋ Neuer Anbieter</a></div>
+<div class="list">
+  {% for a in anbieter %}
+  <a class="item" href="{{ url_for('anbieter', aid=a.id) }}">
+    <div style="flex:1;min-width:0"><div style="font-weight:600">{{ a.firma }}</div>
+      <div class="muted small">{{ a.ansprechpartner or '' }}{% if a.ansprechpartner and a.email %} · {% endif %}{{ a.email or '' }}</div></div>
+    <div style="width:260px" class="row">{% for b in (a.bereiche or '').split(',') if b.strip() %}<span class="tag">{{ b.strip() }}</span>{% endfor %}</div>
+    <div class="muted small" style="width:150px;text-align:right">{{ a.n_vorgaenge }} Vorgänge{% if a.n_auftraege %} · {{ a.n_auftraege }} Aufträge{% endif %}</div>
+    <span class="faint" style="font-size:18px">›</span>
+  </a>
+  {% else %}<div class="empty">Keine Anbieter gefunden.</div>{% endfor %}
+</div>
 {% endblock %}

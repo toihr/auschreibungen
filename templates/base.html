@@ -6,20 +6,37 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="{{ url_for('dashboard') }}">◆ Ausschreibungen</a>
-  <nav>
-    <a href="{{ url_for('dashboard') }}" class="{{ 'on' if request.endpoint in ('dashboard','vorgang','vorgang_neu') }}">Vorgänge</a>
-    <a href="{{ url_for('fristen_seite') }}" class="{{ 'on' if request.endpoint=='fristen_seite' }}">Fristen{% if ueberfaellig %}<span class="dot" title="überfällig">{{ ueberfaellig }}</span>{% endif %}</a>
-    <a href="{{ url_for('anbieter_liste') }}" class="{{ 'on' if request.endpoint in ('anbieter_liste','anbieter') }}">Anbieter</a>
-    <a href="{{ url_for('vorlagen') }}" class="{{ 'on' if request.endpoint in ('vorlagen','vorlage') }}">Vorlagen</a>
-  </nav>
-  <a class="btn primary" href="{{ url_for('vorgang_neu') }}">+ Neuer Vorgang</a>
-</header>
-<main>
-{% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}
-{% block content %}{% endblock %}
-</main>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="{{ url_for('dashboard') }}"><span class="logo">◆</span>Ausschreibungen</a>
+    <form method="get" action="{{ url_for('dashboard') }}"><input type="search" name="q" placeholder="Suchen"></form>
+    {% set ep = request.endpoint %}
+    <a class="nav {{ 'on' if ep=='dashboard' }}" href="{{ url_for('dashboard') }}"><span class="ic">◉</span>Übersicht</a>
+    <a class="nav {{ 'on' if ep=='fristen_seite' }}" href="{{ url_for('fristen_seite') }}"><span class="ic">◷</span>Fristen
+      {% if ueberfaellig %}<span class="count alert">{{ ueberfaellig }}</span>{% endif %}</a>
+    <a class="nav {{ 'on' if ep in ('anbieter_liste','anbieter') }}" href="{{ url_for('anbieter_liste') }}"><span class="ic">▤</span>Anbieter</a>
+    <a class="nav {{ 'on' if ep in ('vorlagen','vorlage') }}" href="{{ url_for('vorlagen') }}"><span class="ic">✎</span>Vorlagen</a>
+
+    <div class="sec">Vorgänge</div>
+    {% for grp, items in sidebar.items() %}
+      <div class="grp">{{ grp }}</div>
+      {% for p in items %}
+      <a class="nav proj {{ 'on' if v is defined and v and v.id==p.id }}" href="{{ url_for('vorgang', vid=p.id) }}" title="{{ p.titel }} · {{ p.status }}">
+        <span class="dot c-{{ p.status|slug }}"></span><span class="t">{{ p.titel }}</span></a>
+      {% endfor %}
+    {% else %}
+      <div class="grp faint" style="font-weight:400">Noch keine Vorgänge</div>
+    {% endfor %}
+    <a class="nav small" href="{{ url_for('dashboard', archiv=1) }}" style="color:var(--text2);margin-top:6px"><span class="ic">⌂</span>Archiv</a>
+
+    <div class="foot"><a class="btn primary" style="width:100%;justify-content:center" href="{{ url_for('vorgang_neu') }}">＋ Neuer Vorgang</a></div>
+  </aside>
+  <div class="content">
+    <div class="page">{% block content %}{% endblock %}</div>
+  </div>
+</div>
+{% with msgs = get_flashed_messages() %}{% if msgs %}<div class="flash">{{ msgs[-1] }}</div>{% endif %}{% endwith %}
+<div class="toast" id="toast">✓ Gespeichert</div>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
