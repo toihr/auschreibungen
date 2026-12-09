@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Vorlagen{% endblock %}
+{% block content %}
+<div class="row" style="margin-bottom:16px"><h1>Vorlagen</h1><span class="spacer"></span><a class="btn primary" href="{{ url_for('vorlage') }}">+ Neue Vorlage</a></div>
+<div class="panel" style="padding:6px 8px">
+<table><thead><tr><th>Name</th><th>Typ</th><th>Vorschau</th></tr></thead><tbody>
+{% for v in vorlagen %}
+<tr><td><a href="{{ url_for('vorlage', vlid=v.id) }}"><b>{{ v.name }}</b></a></td><td><span class="badge">{{ v.typ }}</span></td>
+<td class="muted small">{{ (v.inhalt or '')|replace('\n',' ')|truncate(110) }}</td></tr>
+{% endfor %}</tbody></table>
+</div>
+<p class="muted small">„Anschreiben“ erscheinen bei jedem Anbieter im Menü ✉ Anschreiben. „Dokumente“ (z. B. Lastenheft) erscheinen im Vorgang unter Aktionen und lassen sich drucken bzw. als PDF speichern.</p>
+{% endblock %}

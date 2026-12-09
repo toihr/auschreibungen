@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Fristen{% endblock %}
+{% block content %}
+<div class="row" style="margin-bottom:16px"><h1>Fristen &amp; Erinnerungen</h1><span class="spacer"></span>
+  <a class="btn" href="{{ url_for('fristen_ics') }}">📅 Als Kalender exportieren (.ics)</a></div>
+<div class="grid2">
+<div>
+{% for name, items in gruppen %}{% if items %}
+<div class="panel">
+  <h2>{{ name }} <span class="muted" style="font-weight:500">{{ items|length }}</span></h2>
+  <table><tbody>
+  {% for i in items %}
+  <tr>
+    <td class="nowrap" style="width:110px"><span class="frist {{ i.datum|frist }}">{{ i.datum|datum }}</span></td>
+    <td class="nowrap small muted" style="width:140px">{{ i.art }}</td>
+    <td>{% if i.vid %}<a href="{{ url_for('vorgang', vid=i.vid) }}">{{ i.text }}</a>{% else %}{{ i.text }}{% endif %}</td>
+    <td class="right nowrap">{% if i.eid %}
+      <form method="post" action="{{ url_for('erinnerung_aendern', eid=i.eid) }}" class="inline"><button class="btn small" title="erledigt">✓</button></form>
+      <form method="post" action="{{ url_for('erinnerung_aendern', eid=i.eid) }}" class="inline"><input type="hidden" name="tage" value="7"><button class="btn ghost small" name="aktion" value="verschieben">+7 Tage</button></form>
+    {% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}{% endfor %}
+{% if not gruppen|map(attribute=1)|select|list %}<div class="panel empty">Keine offenen Fristen. 🎉</div>{% endif %}
+</div>
+<div>
+  <form class="panel" method="post" action="{{ url_for('erinnerung_neu') }}">
+    <h2>Neue Erinnerung</h2>
+    <div class="field"><label>Datum</label><input type="date" name="datum" required></div>
+    <div class="field"><label>Text</label><input name="text" required></div>
+    <div class="field"><label>Vorgang (optional)</label><select name="vorgang_id"><option value="">–</option>{% for v in vorgaenge %}<option value="{{ v.id }}">{{ v.titel }}</option>{% endfor %}</select></div>
+    <button class="btn primary">Anlegen</button>
+  </form>
+  <div class="panel">
+    <h3>Was hier automatisch erscheint</h3>
+    <ul class="small muted" style="margin:0;padding-left:18px">
+      <li>Angebotsfristen offener Vorgänge</li><li>„Entscheidung bis“-Termine</li>
+      <li>Nachfass-Termine bei angefragten Anbietern</li><li>Ablauf der Angebotsgültigkeit</li><li>Eigene Erinnerungen</li>
+    </ul>
+  </div>
+  {% if erledigt %}
+  <div class="panel"><h3>Zuletzt erledigt</h3>
+    {% for e in erledigt %}<div class="small muted" style="padding:3px 0">
+      <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost small" title="wieder öffnen">↺</button></form>
+      {{ e.datum|datum }} – {{ e.text }}</div>{% endfor %}
+  </div>{% endif %}
+</div>
+</div>
+{% endblock %}

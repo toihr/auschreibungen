@@ -1,0 +1,13 @@
+name: Windows-EXE bauen
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt pyinstaller
+      - run: pyinstaller --noconfirm --onefile --name Ausschreibungen --add-data "templates;templates" --add-data "static;static" app.py
+      - uses: actions/upload-artifact@v4
+        with: { name: Ausschreibungen-exe, path: dist/Ausschreibungen.exe }

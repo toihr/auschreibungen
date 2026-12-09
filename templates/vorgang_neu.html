@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Neuer Vorgang{% endblock %}
+{% block content %}
+<div class="panel" style="max-width:720px">
+  <h1>Neuer Vorgang</h1>
+  <p class="muted">Lege kurz das Wichtigste an – Spezifikation, Anforderungen und Anbieter ergänzt du danach.</p>
+  <form method="post">
+    <div class="field"><label>Titel *</label><input name="titel" required autofocus placeholder="z. B. Brandmeldeanlage Halle 3"></div>
+    <div class="fields">
+      <div class="field"><label>Bereich</label><input name="bereich" list="bereiche" placeholder="z. B. Ladeinfrastruktur">
+        <datalist id="bereiche">{% for b in bereiche %}<option>{{ b }}</option>{% endfor %}</datalist></div>
+      <div class="field"><label>Priorität</label><select name="prioritaet">{% for p in PRIORITAETEN %}<option {{ 'selected' if p=='Normal' }}>{{ p }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Budget (netto)</label><input name="budget" inputmode="decimal" placeholder="€"></div>
+      <div class="field"><label>Angebotsfrist</label><input type="date" name="angebotsfrist"></div>
+    </div>
+    <div class="field"><label>Bedarf / Ausgangslage</label><textarea name="bedarf" rows="5" placeholder="Was wird benötigt und warum?"></textarea></div>
+    <div class="row"><button class="btn primary">Anlegen</button><a class="btn ghost" href="{{ url_for('dashboard') }}">Abbrechen</a></div>
+  </form>
+</div>
+{% endblock %}

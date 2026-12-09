@@ -1,0 +1,26 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Angebotsvergleich – {{ v.titel }}</title>
+<style>
+body{font:10.5pt/1.45 "Segoe UI",Arial,sans-serif;color:#111;margin:32px}
+h1{font-size:16pt;margin:0 0 4px} .m{color:#666;margin-bottom:18px}
+table{border-collapse:collapse;width:100%} th,td{border:1px solid #ccc;padding:6px 8px;text-align:center}
+th:first-child,td:first-child{text-align:left} thead th{background:#f2f4f7}
+.s{background:#e6f5ec;font-weight:700} tfoot td{font-weight:700}
+.bar{position:fixed;top:12px;right:16px}
+.bar button{font:inherit;padding:7px 14px;border-radius:7px;border:1px solid #2f5bea;background:#2f5bea;color:#fff;cursor:pointer}
+@media print{.bar{display:none}body{margin:0}}
+</style></head><body>
+<div class="bar"><button onclick="print()">Drucken / als PDF speichern</button></div>
+<h1>Angebotsvergleich: {{ v.titel }}</h1>
+<div class="m">{{ v.bereich or '' }} · Stand {{ heute|datum }}{% if v.budget %} · Budget {{ v.budget|eur }}{% endif %}</div>
+{% if ausw.teil %}
+<table>
+<thead><tr><th>Kriterium</th><th>Gewicht</th>{% for t in ausw.teil %}<th class="{{ 's' if ausw.rang.get(t.id)==1 }}">{{ t.firma }}</th>{% endfor %}</tr></thead>
+<tbody>
+<tr><td>Angebotspreis netto</td><td></td>{% for t in ausw.teil %}<td>{{ ausw.preise[t.id]|eur or '–' }}</td>{% endfor %}</tr>
+{% for k in ausw.krit %}<tr><td>{{ k.name }}</td><td>{{ (100*k.gewicht/ausw.summe_gew)|round|int }} %</td>
+{% for t in ausw.teil %}{% set w = ausw.zellen[(k.id,t.id)] %}<td>{{ ('%g'|format(w)) if w is not none else '–' }}</td>{% endfor %}</tr>{% endfor %}
+</tbody>
+<tfoot><tr><td>Gesamt (0–10)</td><td></td>{% for t in ausw.teil %}<td class="{{ 's' if ausw.rang.get(t.id)==1 }}">{{ ausw.gesamt[t.id].score if ausw.gesamt[t.id].score is not none else '–' }}{% if ausw.rang.get(t.id) %} (Rang {{ ausw.rang[t.id] }}){% endif %}</td>{% endfor %}</tr></tfoot>
+</table>
+{% else %}<p>Keine Angebote zum Vergleichen.</p>{% endif %}
+</body></html>

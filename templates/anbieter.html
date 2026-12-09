@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ a.firma if a else 'Neuer Anbieter' }}{% endblock %}
+{% block content %}
+<a class="small muted" href="{{ url_for('anbieter_liste') }}">← Anbieter</a>
+<h1>{{ a.firma if a else 'Neuer Anbieter' }}</h1>
+<div class="grid2" style="margin-top:14px">
+<form class="panel" method="post">
+  <div class="fields">
+    <div class="field"><label>Firma *</label><input name="firma" value="{{ a.firma if a else '' }}" required></div>
+    <div class="field"><label>Ansprechpartner</label><input name="ansprechpartner" value="{{ a.ansprechpartner or '' if a }}"></div>
+    <div class="field"><label>E-Mail</label><input type="email" name="email" value="{{ a.email or '' if a }}"></div>
+    <div class="field"><label>Telefon</label><input name="telefon" value="{{ a.telefon or '' if a }}"></div>
+    <div class="field"><label>Website</label><input name="website" value="{{ a.website or '' if a }}"></div>
+  </div>
+  <div class="field"><label>Bereiche (kommagetrennt)</label><input name="bereiche" value="{{ a.bereiche or '' if a }}" placeholder="z. B. Ladeinfrastruktur, Elektro"></div>
+  <div class="field"><label>Adresse</label><textarea name="adresse" rows="3">{{ a.adresse or '' if a }}</textarea></div>
+  <div class="field"><label>Notizen</label><textarea name="notizen" rows="4">{{ a.notizen or '' if a }}</textarea></div>
+  <div class="row"><button class="btn primary">Speichern</button><span class="spacer"></span>
+    {% if a %}<button class="btn danger" name="aktion" value="loeschen" data-confirm="Anbieter inkl. aller Teilnahmen und Angebote löschen?">Löschen</button>{% endif %}</div>
+</form>
+{% if a %}
+<div class="panel">
+  <h2>Beteiligt an</h2>
+  {% for t in teil %}
+  <div style="padding:8px 0;border-bottom:1px solid var(--line2)">
+    <a href="{{ url_for('vorgang', vid=t.vorgang_id, tab='anbieter') }}#t{{ t.id }}"><b>{{ t.titel }}</b></a>
+    <div class="row small" style="margin-top:4px;gap:6px">
+      <span class="badge st-{{ t.status|slug }}">{{ t.status }}</span>
+      {% if t.preis %}<span>{{ t.preis|eur }}</span>{% endif %}
+      <span class="muted">Vorgang: {{ t.v_status }}</span>
+    </div>
+  </div>
+  {% else %}<p class="muted">Noch in keinem Vorgang.</p>{% endfor %}
+</div>
+{% endif %}
+</div>
+{% endblock %}

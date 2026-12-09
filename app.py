@@ -1,0 +1,930 @@
+"""Ausschreibungen – schlanke lokale App zur Organisation von Anfragen/Ausschreibungen.
+Start: python app.py  -> öffnet http://127.0.0.1:5077
+Daten: ./data/ausschreibungen.db und ./data/dateien/
+"""
+import os, re, sqlite3, uuid, threading, webbrowser, datetime as dt
+from flask import (Flask, g, render_template, request, redirect, url_for, abort,
+                   send_from_directory, jsonify, Response, flash)
+
+import sys
+if getattr(sys, "frozen", False):          # als .exe (PyInstaller) gestartet
+    RES = sys._MEIPASS                     # Templates/CSS liegen im entpackten Bundle
+    BASE = os.path.dirname(sys.executable) # Daten neben der .exe
+else:
+    RES = BASE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("AUSSCHREIBUNG_DATA", os.path.join(BASE, "data"))
+UPLOADS = os.path.join(DATA, "dateien")
+DB = os.path.join(DATA, "ausschreibungen.db")
+PORT = int(os.environ.get("AUSSCHREIBUNG_PORT", "5077"))
+
+VORGANG_STATUS = ["Bedarf", "Spezifikation", "Angefragt", "Angebote", "Bewertung",
+                  "Vergeben", "Abgeschlossen", "Abgebrochen"]
+AKTIV = VORGANG_STATUS[:6]
+TEILNAHME_STATUS = ["Vorgemerkt", "Angefragt", "Rückfrage", "Angebot erhalten",
+                    "Abgesagt", "Nicht berücksichtigt", "Beauftragt"]
+PRIOS = ["Muss", "Soll", "Kann"]
+PRIORITAETEN = ["Hoch", "Normal", "Niedrig"]
+DATEI_KAT = ["Spezifikation", "Angebot", "Korrespondenz", "Vertrag", "Sonstiges"]
+VORLAGE_TYPEN = ["Anschreiben", "Dokument"]
+
+app = Flask(__name__, template_folder=os.path.join(RES, "templates"), static_folder=os.path.join(RES, "static"))
+app.secret_key = "lokal-nur-fuer-flash-meldungen"
+app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS vorgaenge(
+  id INTEGER PRIMARY KEY, titel TEXT NOT NULL, bereich TEXT, status TEXT NOT NULL DEFAULT 'Bedarf',
+  prioritaet TEXT DEFAULT 'Normal', budget REAL, bedarf TEXT, spezifikation TEXT, notizen TEXT,
+  angebotsfrist TEXT, entscheidung_bis TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS anbieter(
+  id INTEGER PRIMARY KEY, firma TEXT NOT NULL, ansprechpartner TEXT, email TEXT, telefon TEXT,
+  adresse TEXT, website TEXT, bereiche TEXT, notizen TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS teilnahmen(
+  id INTEGER PRIMARY KEY,
+  vorgang_id INTEGER NOT NULL REFERENCES vorgaenge(id) ON DELETE CASCADE,
+  anbieter_id INTEGER NOT NULL REFERENCES anbieter(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'Vorgemerkt', angefragt_am TEXT, nachfassen_am TEXT, notizen TEXT,
+  UNIQUE(vorgang_id, anbieter_id));
+CREATE TABLE IF NOT EXISTS dateien(
+  id INTEGER PRIMARY KEY,
+  vorgang_id INTEGER REFERENCES vorgaenge(id) ON DELETE CASCADE,
+  teilnahme_id INTEGER REFERENCES teilnahmen(id) ON DELETE SET NULL,
+  kategorie TEXT, originalname TEXT, speichername TEXT, groesse INTEGER, hochgeladen_am TEXT);
+CREATE TABLE IF NOT EXISTS angebote(
+  id INTEGER PRIMARY KEY,
+  teilnahme_id INTEGER NOT NULL REFERENCES teilnahmen(id) ON DELETE CASCADE,
+  bezeichnung TEXT, eingang_am TEXT, gueltig_bis TEXT, netto REAL, lieferzeit TEXT, notizen TEXT,
+  datei_id INTEGER REFERENCES dateien(id) ON DELETE SET NULL, created_at TEXT);
+CREATE TABLE IF NOT EXISTS anforderungen(
+  id INTEGER PRIMARY KEY, vorgang_id INTEGER NOT NULL REFERENCES vorgaenge(id) ON DELETE CASCADE,
+  text TEXT NOT NULL, prio TEXT DEFAULT 'Muss', pos INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS kriterien(
+  id INTEGER PRIMARY KEY, vorgang_id INTEGER NOT NULL REFERENCES vorgaenge(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, gewicht REAL DEFAULT 1, typ TEXT DEFAULT 'manuell', pos INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS bewertungen(
+  kriterium_id INTEGER NOT NULL REFERENCES kriterien(id) ON DELETE CASCADE,
+  teilnahme_id INTEGER NOT NULL REFERENCES teilnahmen(id) ON DELETE CASCADE,
+  punkte REAL, PRIMARY KEY(kriterium_id, teilnahme_id));
+CREATE TABLE IF NOT EXISTS vorlagen(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, typ TEXT DEFAULT 'Anschreiben', inhalt TEXT);
+CREATE TABLE IF NOT EXISTS erinnerungen(
+  id INTEGER PRIMARY KEY, vorgang_id INTEGER REFERENCES vorgaenge(id) ON DELETE CASCADE,
+  datum TEXT NOT NULL, text TEXT NOT NULL, erledigt INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS verlauf(
+  id INTEGER PRIMARY KEY, vorgang_id INTEGER NOT NULL REFERENCES vorgaenge(id) ON DELETE CASCADE,
+  zeit TEXT, text TEXT);
+"""
+
+STANDARD_VORLAGEN = [
+    ("Angebotsanfrage", "Anschreiben", """Betreff: Angebotsanfrage – {{vorgang}}
+
+{{anrede}}
+
+wir planen derzeit folgendes Vorhaben und bitten Sie um ein unverbindliches Angebot.
+
+Vorhaben: {{vorgang}}
+
+Ausgangslage / Bedarf:
+{{bedarf}}
+
+Anforderungen:
+{{anforderungen}}
+
+Leistungsbeschreibung:
+{{spezifikation}}
+
+Bitte senden Sie uns Ihr Angebot bis zum {{frist}}. Für Rückfragen stehe ich Ihnen gerne zur Verfügung.
+
+Mit freundlichen Grüßen
+"""),
+    ("Nachfassen", "Anschreiben", """Betreff: Erinnerung: Angebotsanfrage – {{vorgang}}
+
+{{anrede}}
+
+wir hatten Sie am {{angefragt_am}} um ein Angebot für „{{vorgang}}“ gebeten. Gerne möchten wir nachfragen, ob Sie uns bis zum {{frist}} ein Angebot zukommen lassen können.
+
+Mit freundlichen Grüßen
+"""),
+    ("Absage", "Anschreiben", """Betreff: Ihr Angebot – {{vorgang}}
+
+{{anrede}}
+
+vielen Dank für Ihr Angebot zu „{{vorgang}}“ und die investierte Zeit. Nach sorgfältiger Prüfung haben wir uns für einen anderen Anbieter entschieden.
+
+Wir würden uns freuen, Sie bei künftigen Anfragen wieder zu berücksichtigen.
+
+Mit freundlichen Grüßen
+"""),
+    ("Auftragserteilung", "Anschreiben", """Betreff: Auftragserteilung – {{vorgang}}
+
+{{anrede}}
+
+vielen Dank für Ihr Angebot. Wir freuen uns, Ihnen mitteilen zu können, dass wir Sie mit „{{vorgang}}“ beauftragen möchten. Grundlage ist Ihr Angebot über {{angebot_netto}} netto.
+
+Bitte bestätigen Sie den Auftrag und nennen Sie uns einen Ansprechpartner für die weitere Abstimmung.
+
+Mit freundlichen Grüßen
+"""),
+    ("Lastenheft", "Dokument", """Lastenheft: {{vorgang}}
+Bereich: {{bereich}}
+Stand: {{datum}}
+
+1. Ausgangslage und Bedarf
+{{bedarf}}
+
+2. Anforderungen
+{{anforderungen}}
+
+3. Leistungsbeschreibung / Spezifikation
+{{spezifikation}}
+
+4. Termine
+Angebotsabgabe bis: {{frist}}
+"""),
+]
+
+
+# ---------------------------------------------------------------- DB helpers
+def db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys=ON")
+    return g.db
+
+
+@app.teardown_appcontext
+def _close(_e):
+    d = g.pop("db", None)
+    if d:
+        d.close()
+
+
+def q(sql, args=(), one=False):
+    rows = db().execute(sql, args).fetchall()
+    return (rows[0] if rows else None) if one else rows
+
+
+def x(sql, args=()):
+    cur = db().execute(sql, args)
+    db().commit()
+    return cur.lastrowid
+
+
+def init_db():
+    os.makedirs(UPLOADS, exist_ok=True)
+    con = sqlite3.connect(DB)
+    con.executescript(SCHEMA)
+    if not con.execute("SELECT 1 FROM vorlagen LIMIT 1").fetchone():
+        con.executemany("INSERT INTO vorlagen(name,typ,inhalt) VALUES(?,?,?)", STANDARD_VORLAGEN)
+    con.commit()
+    con.close()
+
+
+def heute():
+    return dt.date.today().isoformat()
+
+
+def jetzt():
+    return dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def log(vid, text):
+    x("INSERT INTO verlauf(vorgang_id,zeit,text) VALUES(?,?,?)", (vid, jetzt(), text))
+
+
+def f(name, default=None):
+    v = request.form.get(name, default)
+    return v.strip() if isinstance(v, str) and v.strip() != "" else (default if default is not None else None)
+
+
+def zahl(name):
+    v = request.form.get(name, "").strip().replace("€", "").replace(" ", "")
+    if not v:
+        return None
+    if "," in v:
+        v = v.replace(".", "").replace(",", ".")
+    try:
+        return float(v)
+    except ValueError:
+        return None
+
+
+def vorgang_or_404(vid):
+    v = q("SELECT * FROM vorgaenge WHERE id=?", (vid,), one=True)
+    if not v:
+        abort(404)
+    return v
+
+
+def touch(vid):
+    x("UPDATE vorgaenge SET updated_at=? WHERE id=?", (jetzt(), vid))
+
+
+# ---------------------------------------------------------------- Filter
+@app.template_filter("datum")
+def fmt_datum(s):
+    if not s:
+        return ""
+    try:
+        return dt.date.fromisoformat(s[:10]).strftime("%d.%m.%Y") + (s[10:] if len(s) > 10 else "")
+    except ValueError:
+        return s
+
+
+@app.template_filter("eur")
+def fmt_eur(v):
+    if v is None or v == "":
+        return ""
+    s = f"{float(v):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return s + " €"
+
+
+@app.template_filter("frist")
+def frist_klasse(s):
+    if not s:
+        return ""
+    d = dt.date.fromisoformat(s[:10])
+    t = dt.date.today()
+    if d < t:
+        return "ueberfaellig"
+    if d == t:
+        return "heute"
+    if (d - t).days <= 7:
+        return "bald"
+    return ""
+
+
+@app.template_filter("tage")
+def tage_text(s):
+    if not s:
+        return ""
+    n = (dt.date.fromisoformat(s[:10]) - dt.date.today()).days
+    if n == 0:
+        return "heute"
+    if n == 1:
+        return "morgen"
+    if n == -1:
+        return "gestern"
+    return f"in {n} Tagen" if n > 0 else f"vor {-n} Tagen"
+
+
+@app.template_filter("slug")
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", (s or "").lower().replace("ü", "ue").replace("ä", "ae").replace("ö", "oe")).strip("-")
+
+
+@app.template_filter("groesse")
+def fmt_groesse(n):
+    n = n or 0
+    for u in ["B", "KB", "MB", "GB"]:
+        if n < 1024:
+            return f"{n:.0f} {u}"
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+# ---------------------------------------------------------------- Fristen
+def fristen():
+    items = []
+    ph = ",".join("?" * len(AKTIV))
+    for v in q(f"SELECT * FROM vorgaenge WHERE status IN ({ph})", AKTIV):
+        if v["angebotsfrist"] and v["status"] in ("Bedarf", "Spezifikation", "Angefragt"):
+            items.append(dict(datum=v["angebotsfrist"], art="Angebotsfrist", text=v["titel"], vid=v["id"]))
+        if v["entscheidung_bis"]:
+            items.append(dict(datum=v["entscheidung_bis"], art="Entscheidung", text=v["titel"], vid=v["id"]))
+    for t in q(f"""SELECT t.*, a.firma, v.titel FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id
+                  JOIN vorgaenge v ON v.id=t.vorgang_id
+                  WHERE t.nachfassen_am IS NOT NULL AND t.nachfassen_am!='' AND t.status IN ('Angefragt','Rückfrage')
+                  AND v.status IN ({ph})""", AKTIV):
+        items.append(dict(datum=t["nachfassen_am"], art="Nachfassen", text=f"{t['firma']} – {t['titel']}", vid=t["vorgang_id"]))
+    for o in q(f"""SELECT o.*, a.firma, v.titel, t.vorgang_id FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id
+                  JOIN anbieter a ON a.id=t.anbieter_id JOIN vorgaenge v ON v.id=t.vorgang_id
+                  WHERE o.gueltig_bis IS NOT NULL AND o.gueltig_bis!='' AND v.status IN ({ph})
+                  AND t.status NOT IN ('Abgesagt','Nicht berücksichtigt')""", AKTIV):
+        items.append(dict(datum=o["gueltig_bis"], art="Angebot gültig bis", text=f"{o['firma']} – {o['titel']}", vid=o["vorgang_id"]))
+    for e in q("""SELECT e.*, v.titel FROM erinnerungen e LEFT JOIN vorgaenge v ON v.id=e.vorgang_id
+                  WHERE e.erledigt=0"""):
+        txt = e["text"] + (f" ({e['titel']})" if e["titel"] else "")
+        items.append(dict(datum=e["datum"], art="Erinnerung", text=txt, vid=e["vorgang_id"], eid=e["id"]))
+    items.sort(key=lambda i: i["datum"])
+    return items
+
+
+@app.context_processor
+def _ctx():
+    try:
+        n = sum(1 for i in fristen() if i["datum"] < heute())
+    except sqlite3.Error:
+        n = 0
+    return dict(ueberfaellig=n, VORGANG_STATUS=VORGANG_STATUS, TEILNAHME_STATUS=TEILNAHME_STATUS,
+                PRIOS=PRIOS, PRIORITAETEN=PRIORITAETEN, DATEI_KAT=DATEI_KAT, VORLAGE_TYPEN=VORLAGE_TYPEN,
+                heute=heute())
+
+
+def bereiche():
+    rows = q("SELECT DISTINCT bereich FROM vorgaenge WHERE bereich IS NOT NULL AND bereich!='' ORDER BY bereich")
+    return [r["bereich"] for r in rows]
+
+
+# ---------------------------------------------------------------- Dashboard
+@app.route("/")
+def dashboard():
+    such = request.args.get("q", "").strip()
+    bereich = request.args.get("bereich", "")
+    archiv = request.args.get("archiv") == "1"
+    ansicht = request.args.get("ansicht", "board")
+    sql = """SELECT v.*,
+        (SELECT COUNT(*) FROM teilnahmen t WHERE t.vorgang_id=v.id) AS n_anbieter,
+        (SELECT COUNT(*) FROM teilnahmen t WHERE t.vorgang_id=v.id AND t.status IN ('Angebot erhalten','Beauftragt','Nicht berücksichtigt')) AS n_angebote,
+        (SELECT MIN(o.netto) FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id WHERE t.vorgang_id=v.id) AS min_preis
+        FROM vorgaenge v WHERE 1=1"""
+    args = []
+    if such:
+        sql += " AND (v.titel LIKE ? OR v.bedarf LIKE ? OR v.bereich LIKE ?)"
+        args += [f"%{such}%"] * 3
+    if bereich:
+        sql += " AND v.bereich=?"
+        args.append(bereich)
+    sql += " ORDER BY CASE v.prioritaet WHEN 'Hoch' THEN 0 WHEN 'Normal' THEN 1 ELSE 2 END, v.updated_at DESC"
+    rows = q(sql, args)
+    spalten = VORGANG_STATUS if archiv else AKTIV
+    board = {s: [r for r in rows if r["status"] == s] for s in spalten}
+    liste = rows if archiv else [r for r in rows if r["status"] in AKTIV]
+    grenze = (dt.date.today() + dt.timedelta(days=14)).isoformat()
+    anstehend = [i for i in fristen() if i["datum"] <= grenze]
+    return render_template("dashboard.html", board=board, liste=liste, anstehend=anstehend,
+                           bereiche=bereiche(), such=such, bereich=bereich, archiv=archiv, ansicht=ansicht)
+
+
+# ---------------------------------------------------------------- Vorgang
+@app.route("/vorgang/neu", methods=["GET", "POST"])
+def vorgang_neu():
+    if request.method == "POST":
+        titel = f("titel")
+        if not titel:
+            flash("Bitte einen Titel angeben.")
+            return redirect(url_for("vorgang_neu"))
+        vid = x("""INSERT INTO vorgaenge(titel,bereich,status,prioritaet,budget,bedarf,angebotsfrist,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (titel, f("bereich"), "Bedarf", f("prioritaet", "Normal"), zahl("budget"), f("bedarf"),
+                 f("angebotsfrist"), jetzt(), jetzt()))
+        log(vid, "Vorgang angelegt")
+        return redirect(url_for("vorgang", vid=vid))
+    return render_template("vorgang_neu.html", bereiche=bereiche())
+
+
+@app.route("/vorgang/<int:vid>")
+def vorgang(vid):
+    v = vorgang_or_404(vid)
+    tab = request.args.get("tab", "uebersicht")
+    anf = q("SELECT * FROM anforderungen WHERE vorgang_id=? ORDER BY CASE prio WHEN 'Muss' THEN 0 WHEN 'Soll' THEN 1 ELSE 2 END, pos, id", (vid,))
+    teil = q("""SELECT t.*, a.firma, a.email, a.ansprechpartner FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id
+                WHERE t.vorgang_id=? ORDER BY CASE t.status WHEN 'Beauftragt' THEN 0 WHEN 'Angebot erhalten' THEN 1
+                WHEN 'Rückfrage' THEN 2 WHEN 'Angefragt' THEN 3 WHEN 'Vorgemerkt' THEN 4 ELSE 5 END, a.firma""", (vid,))
+    angebote = {}
+    for o in q("""SELECT o.*, d.originalname FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id
+                  LEFT JOIN dateien d ON d.id=o.datei_id WHERE t.vorgang_id=? ORDER BY o.eingang_am DESC, o.id DESC""", (vid,)):
+        angebote.setdefault(o["teilnahme_id"], []).append(o)
+    vorhandene = [t["anbieter_id"] for t in teil]
+    alle_anbieter = q("SELECT id, firma, bereiche FROM anbieter ORDER BY firma")
+    verfuegbar = [a for a in alle_anbieter if a["id"] not in vorhandene]
+    # passende Anbieter (gleicher Bereich) nach oben
+    if v["bereich"]:
+        b = v["bereich"].lower()
+        verfuegbar.sort(key=lambda a: (b not in (a["bereiche"] or "").lower(), a["firma"].lower()))
+    dateien = q("""SELECT d.*, a.firma FROM dateien d LEFT JOIN teilnahmen t ON t.id=d.teilnahme_id
+                   LEFT JOIN anbieter a ON a.id=t.anbieter_id WHERE d.vorgang_id=? ORDER BY d.hochgeladen_am DESC""", (vid,))
+    erinnerungen = q("SELECT * FROM erinnerungen WHERE vorgang_id=? ORDER BY erledigt, datum", (vid,))
+    verlauf = q("SELECT * FROM verlauf WHERE vorgang_id=? ORDER BY id DESC", (vid,))
+    anschreiben = q("SELECT id,name FROM vorlagen WHERE typ='Anschreiben' ORDER BY name")
+    dokumente = q("SELECT id,name FROM vorlagen WHERE typ='Dokument' ORDER BY name")
+    ausw = auswertung(vid)
+    return render_template("vorgang.html", v=v, tab=tab, anf=anf, teil=teil, angebote=angebote,
+                           verfuegbar=verfuegbar, dateien=dateien, erinnerungen=erinnerungen, verlauf=verlauf,
+                           anschreiben=anschreiben, dokumente=dokumente, ausw=ausw, bereiche=bereiche())
+
+
+@app.post("/vorgang/<int:vid>/speichern")
+def vorgang_speichern(vid):
+    vorgang_or_404(vid)
+    titel = f("titel")
+    if not titel:
+        flash("Titel darf nicht leer sein.")
+        return redirect(url_for("vorgang", vid=vid))
+    x("""UPDATE vorgaenge SET titel=?, bereich=?, prioritaet=?, budget=?, bedarf=?, spezifikation=?, notizen=?,
+         angebotsfrist=?, entscheidung_bis=?, updated_at=? WHERE id=?""",
+      (titel, f("bereich"), f("prioritaet", "Normal"), zahl("budget"), f("bedarf"), f("spezifikation"),
+       f("notizen"), f("angebotsfrist"), f("entscheidung_bis"), jetzt(), vid))
+    flash("Gespeichert.")
+    return redirect(url_for("vorgang", vid=vid))
+
+
+@app.post("/vorgang/<int:vid>/status")
+def vorgang_status(vid):
+    v = vorgang_or_404(vid)
+    status = (request.get_json(silent=True) or {}).get("status") or request.form.get("status")
+    if status not in VORGANG_STATUS:
+        abort(400)
+    if status != v["status"]:
+        x("UPDATE vorgaenge SET status=?, updated_at=? WHERE id=?", (status, jetzt(), vid))
+        log(vid, f"Status: {v['status']} → {status}")
+    if request.is_json:
+        return jsonify(ok=True)
+    return redirect(request.referrer or url_for("vorgang", vid=vid))
+
+
+@app.post("/vorgang/<int:vid>/loeschen")
+def vorgang_loeschen(vid):
+    v = vorgang_or_404(vid)
+    for d in q("SELECT speichername FROM dateien WHERE vorgang_id=?", (vid,)):
+        try:
+            os.remove(os.path.join(UPLOADS, d["speichername"]))
+        except OSError:
+            pass
+    x("DELETE FROM vorgaenge WHERE id=?", (vid,))
+    flash(f"Vorgang „{v['titel']}“ gelöscht.")
+    return redirect(url_for("dashboard"))
+
+
+@app.post("/vorgang/<int:vid>/duplizieren")
+def vorgang_duplizieren(vid):
+    v = vorgang_or_404(vid)
+    nid = x("""INSERT INTO vorgaenge(titel,bereich,status,prioritaet,budget,bedarf,spezifikation,notizen,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (v["titel"] + " (Kopie)", v["bereich"], "Bedarf", v["prioritaet"], v["budget"], v["bedarf"],
+             v["spezifikation"], v["notizen"], jetzt(), jetzt()))
+    for a in q("SELECT * FROM anforderungen WHERE vorgang_id=?", (vid,)):
+        x("INSERT INTO anforderungen(vorgang_id,text,prio,pos) VALUES(?,?,?,?)", (nid, a["text"], a["prio"], a["pos"]))
+    for k in q("SELECT * FROM kriterien WHERE vorgang_id=?", (vid,)):
+        x("INSERT INTO kriterien(vorgang_id,name,gewicht,typ,pos) VALUES(?,?,?,?,?)", (nid, k["name"], k["gewicht"], k["typ"], k["pos"]))
+    log(nid, f"Kopiert aus „{v['titel']}“ (Anforderungen und Kriterien übernommen)")
+    flash("Vorgang dupliziert – Anforderungen und Bewertungskriterien wurden übernommen.")
+    return redirect(url_for("vorgang", vid=nid))
+
+
+# ---------------------------------------------------------------- Anforderungen
+@app.post("/vorgang/<int:vid>/anforderung")
+def anforderung_neu(vid):
+    vorgang_or_404(vid)
+    texte = [t.strip(" -•\t") for t in (request.form.get("text") or "").splitlines() if t.strip(" -•\t")]
+    for t in texte:
+        x("INSERT INTO anforderungen(vorgang_id,text,prio) VALUES(?,?,?)", (vid, t, f("prio", "Muss")))
+    touch(vid)
+    return redirect(url_for("vorgang", vid=vid) + "#anforderungen")
+
+
+@app.post("/anforderung/<int:aid>")
+def anforderung_speichern(aid):
+    a = q("SELECT * FROM anforderungen WHERE id=?", (aid,), one=True) or abort(404)
+    if request.form.get("aktion") == "loeschen":
+        x("DELETE FROM anforderungen WHERE id=?", (aid,))
+    else:
+        x("UPDATE anforderungen SET text=?, prio=? WHERE id=?", (f("text", a["text"]), f("prio", a["prio"]), aid))
+    return redirect(url_for("vorgang", vid=a["vorgang_id"]) + "#anforderungen")
+
+
+# ---------------------------------------------------------------- Teilnahmen (Anbieter je Vorgang)
+@app.post("/vorgang/<int:vid>/anbieter")
+def teilnahme_neu(vid):
+    vorgang_or_404(vid)
+    ids = request.form.getlist("anbieter_id")
+    neu = f("neue_firma")
+    if neu:
+        ids.append(str(x("INSERT INTO anbieter(firma,email,ansprechpartner,bereiche,created_at) VALUES(?,?,?,?,?)",
+                         (neu, f("neue_email"), f("neuer_ansprechpartner"),
+                          q("SELECT bereich FROM vorgaenge WHERE id=?", (vid,), one=True)["bereich"], jetzt()))))
+    for aid in ids:
+        if not aid:
+            continue
+        try:
+            x("INSERT INTO teilnahmen(vorgang_id,anbieter_id) VALUES(?,?)", (vid, int(aid)))
+            firma = q("SELECT firma FROM anbieter WHERE id=?", (int(aid),), one=True)["firma"]
+            log(vid, f"Anbieter hinzugefügt: {firma}")
+        except sqlite3.IntegrityError:
+            pass
+    touch(vid)
+    return redirect(url_for("vorgang", vid=vid, tab="anbieter"))
+
+
+def teilnahme_or_404(tid):
+    t = q("""SELECT t.*, a.firma, a.ansprechpartner, a.email FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id
+             WHERE t.id=?""", (tid,), one=True)
+    if not t:
+        abort(404)
+    return t
+
+
+@app.post("/teilnahme/<int:tid>")
+def teilnahme_speichern(tid):
+    t = teilnahme_or_404(tid)
+    status = f("status", t["status"])
+    angefragt = f("angefragt_am")
+    if status == "Angefragt" and not angefragt:
+        angefragt = heute()
+    x("UPDATE teilnahmen SET status=?, angefragt_am=?, nachfassen_am=?, notizen=? WHERE id=?",
+      (status, angefragt, f("nachfassen_am"), f("notizen"), tid))
+    if status != t["status"]:
+        log(t["vorgang_id"], f"{t['firma']}: {t['status']} → {status}")
+    touch(t["vorgang_id"])
+    return redirect(url_for("vorgang", vid=t["vorgang_id"], tab="anbieter") + f"#t{tid}")
+
+
+@app.post("/teilnahme/<int:tid>/entfernen")
+def teilnahme_entfernen(tid):
+    t = teilnahme_or_404(tid)
+    x("DELETE FROM teilnahmen WHERE id=?", (tid,))
+    log(t["vorgang_id"], f"Anbieter entfernt: {t['firma']}")
+    return redirect(url_for("vorgang", vid=t["vorgang_id"], tab="anbieter"))
+
+
+def datei_speichern(file, vid, tid=None, kategorie="Sonstiges"):
+    if not file or not file.filename:
+        return None
+    ext = os.path.splitext(file.filename)[1][:10]
+    name = uuid.uuid4().hex + ext
+    pfad = os.path.join(UPLOADS, name)
+    file.save(pfad)
+    return x("""INSERT INTO dateien(vorgang_id,teilnahme_id,kategorie,originalname,speichername,groesse,hochgeladen_am)
+                VALUES(?,?,?,?,?,?,?)""", (vid, tid, kategorie, file.filename, name, os.path.getsize(pfad), jetzt()))
+
+
+@app.post("/teilnahme/<int:tid>/angebot")
+def angebot_neu(tid):
+    t = teilnahme_or_404(tid)
+    did = datei_speichern(request.files.get("datei"), t["vorgang_id"], tid, "Angebot")
+    x("""INSERT INTO angebote(teilnahme_id,bezeichnung,eingang_am,gueltig_bis,netto,lieferzeit,notizen,datei_id,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?)""",
+      (tid, f("bezeichnung"), f("eingang_am", heute()), f("gueltig_bis"), zahl("netto"), f("lieferzeit"),
+       f("notizen"), did, jetzt()))
+    if t["status"] in ("Vorgemerkt", "Angefragt", "Rückfrage"):
+        x("UPDATE teilnahmen SET status='Angebot erhalten' WHERE id=?", (tid,))
+    netto = zahl("netto")
+    log(t["vorgang_id"], f"Angebot von {t['firma']} erfasst" + (f" ({fmt_eur(netto)} netto)" if netto is not None else ""))
+    touch(t["vorgang_id"])
+    return redirect(url_for("vorgang", vid=t["vorgang_id"], tab="anbieter") + f"#t{tid}")
+
+
+@app.post("/angebot/<int:oid>/loeschen")
+def angebot_loeschen(oid):
+    o = q("SELECT o.*, t.vorgang_id FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id WHERE o.id=?", (oid,), one=True) or abort(404)
+    x("DELETE FROM angebote WHERE id=?", (oid,))
+    return redirect(url_for("vorgang", vid=o["vorgang_id"], tab="anbieter"))
+
+
+# ---------------------------------------------------------------- Bewertung
+def letzter_preis(tid):
+    r = q("SELECT netto FROM angebote WHERE teilnahme_id=? AND netto IS NOT NULL ORDER BY eingang_am DESC, id DESC LIMIT 1",
+          (tid,), one=True)
+    return r["netto"] if r else None
+
+
+def auswertung(vid):
+    teil = q("""SELECT t.*, a.firma FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id
+                WHERE t.vorgang_id=? AND t.status NOT IN ('Abgesagt','Vorgemerkt') ORDER BY a.firma""", (vid,))
+    krit = q("SELECT * FROM kriterien WHERE vorgang_id=? ORDER BY pos, id", (vid,))
+    preise = {t["id"]: letzter_preis(t["id"]) for t in teil}
+    gueltig = [p for p in preise.values() if p]
+    minp = min(gueltig) if gueltig else None
+    pts = {(r["kriterium_id"], r["teilnahme_id"]): r["punkte"] for r in
+           q("SELECT b.* FROM bewertungen b JOIN kriterien k ON k.id=b.kriterium_id WHERE k.vorgang_id=?", (vid,))}
+    summe_gew = sum(k["gewicht"] or 0 for k in krit) or 1
+    zellen, gesamt = {}, {}
+    for t in teil:
+        s = w = 0
+        fehlt = False
+        for k in krit:
+            if k["typ"] == "preis":
+                p = preise.get(t["id"])
+                wert = round(10 * minp / p, 1) if (p and minp) else None
+            else:
+                wert = pts.get((k["id"], t["id"]))
+            zellen[(k["id"], t["id"])] = wert
+            if wert is None:
+                fehlt = True
+                continue
+            s += (k["gewicht"] or 0) * wert
+            w += k["gewicht"] or 0
+        gesamt[t["id"]] = dict(score=round(s / w, 2) if w else None, vollst=not fehlt)
+    rang = sorted([t["id"] for t in teil if gesamt[t["id"]]["score"] is not None],
+                  key=lambda i: -gesamt[i]["score"])
+    return dict(teil=teil, krit=krit, preise=preise, minp=minp, zellen=zellen, gesamt=gesamt,
+                rang={tid: i + 1 for i, tid in enumerate(rang)}, summe_gew=summe_gew)
+
+
+@app.post("/vorgang/<int:vid>/kriterium")
+def kriterium_neu(vid):
+    vorgang_or_404(vid)
+    if request.form.get("vorschlag"):
+        for name, gew, typ in [("Preis", 40, "preis"), ("Erfüllung der Anforderungen", 30, "manuell"),
+                               ("Service / Wartung", 15, "manuell"), ("Referenzen / Erfahrung", 15, "manuell")]:
+            x("INSERT INTO kriterien(vorgang_id,name,gewicht,typ) VALUES(?,?,?,?)", (vid, name, gew, typ))
+    elif f("name"):
+        x("INSERT INTO kriterien(vorgang_id,name,gewicht,typ) VALUES(?,?,?,?)",
+          (vid, f("name"), zahl("gewicht") or 1, f("typ", "manuell")))
+    return redirect(url_for("vorgang", vid=vid, tab="bewertung"))
+
+
+@app.post("/kriterium/<int:kid>")
+def kriterium_speichern(kid):
+    k = q("SELECT * FROM kriterien WHERE id=?", (kid,), one=True) or abort(404)
+    if request.form.get("aktion") == "loeschen":
+        x("DELETE FROM kriterien WHERE id=?", (kid,))
+    else:
+        x("UPDATE kriterien SET name=?, gewicht=?, typ=? WHERE id=?",
+          (f("name", k["name"]), zahl("gewicht") if zahl("gewicht") is not None else k["gewicht"], f("typ", k["typ"]), kid))
+    return redirect(url_for("vorgang", vid=k["vorgang_id"], tab="bewertung"))
+
+
+@app.post("/vorgang/<int:vid>/bewertung")
+def bewertung_speichern(vid):
+    vorgang_or_404(vid)
+    for key, val in request.form.items():
+        m = re.fullmatch(r"p_(\d+)_(\d+)", key)
+        if not m:
+            continue
+        kid, tid = int(m.group(1)), int(m.group(2))
+        val = val.strip().replace(",", ".")
+        if val == "":
+            x("DELETE FROM bewertungen WHERE kriterium_id=? AND teilnahme_id=?", (kid, tid))
+        else:
+            try:
+                p = max(0.0, min(10.0, float(val)))
+            except ValueError:
+                continue
+            x("INSERT OR REPLACE INTO bewertungen(kriterium_id,teilnahme_id,punkte) VALUES(?,?,?)", (kid, tid, p))
+    touch(vid)
+    flash("Bewertung gespeichert.")
+    return redirect(url_for("vorgang", vid=vid, tab="bewertung"))
+
+
+# ---------------------------------------------------------------- Dateien
+@app.post("/vorgang/<int:vid>/datei")
+def datei_neu(vid):
+    vorgang_or_404(vid)
+    tid = request.form.get("teilnahme_id") or None
+    n = 0
+    for file in request.files.getlist("datei"):
+        if datei_speichern(file, vid, int(tid) if tid else None, f("kategorie", "Sonstiges")):
+            n += 1
+            log(vid, f"Datei hochgeladen: {file.filename}")
+    touch(vid)
+    return redirect(url_for("vorgang", vid=vid, tab="dateien"))
+
+
+@app.route("/datei/<int:did>")
+def datei(did):
+    d = q("SELECT * FROM dateien WHERE id=?", (did,), one=True) or abort(404)
+    return send_from_directory(UPLOADS, d["speichername"], download_name=d["originalname"],
+                               as_attachment=request.args.get("download") == "1")
+
+
+@app.post("/datei/<int:did>/loeschen")
+def datei_loeschen(did):
+    d = q("SELECT * FROM dateien WHERE id=?", (did,), one=True) or abort(404)
+    try:
+        os.remove(os.path.join(UPLOADS, d["speichername"]))
+    except OSError:
+        pass
+    x("DELETE FROM dateien WHERE id=?", (did,))
+    return redirect(url_for("vorgang", vid=d["vorgang_id"], tab="dateien"))
+
+
+# ---------------------------------------------------------------- Vorlagen / Anschreiben
+def anforderungen_text(vid):
+    anf = q("SELECT * FROM anforderungen WHERE vorgang_id=? ORDER BY pos, id", (vid,))
+    out = []
+    for prio in PRIOS:
+        items = [a for a in anf if a["prio"] == prio]
+        if items:
+            if out:
+                out.append("")
+            out.append(f"{prio}-Anforderungen:")
+            out += [f"  • {a['text']}" for a in items]
+    return "\n".join(out)
+
+
+def vorlage_rendern(inhalt, v, t=None):
+    werte = {
+        "vorgang": v["titel"], "bereich": v["bereich"] or "", "bedarf": v["bedarf"] or "",
+        "spezifikation": v["spezifikation"] or "", "anforderungen": anforderungen_text(v["id"]),
+        "frist": fmt_datum(v["angebotsfrist"]) or "[Frist eintragen]", "datum": fmt_datum(heute()),
+        "budget": fmt_eur(v["budget"]),
+        "firma": "", "ansprechpartner": "", "email": "", "angefragt_am": "",
+        "anrede": "Sehr geehrte Damen und Herren,", "angebot_netto": "",
+    }
+    if t:
+        werte.update(firma=t["firma"], ansprechpartner=t["ansprechpartner"] or "", email=t["email"] or "",
+                     angefragt_am=fmt_datum(t["angefragt_am"]) or "kürzlich",
+                     angebot_netto=fmt_eur(letzter_preis(t["id"])) or "–")
+        if t["ansprechpartner"]:
+            werte["anrede"] = f"Guten Tag {t['ansprechpartner']},"
+    txt = re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: str(werte.get(m.group(1), m.group(0))), inhalt or "")
+    # Überschriften ohne Inhalt (z. B. „Leistungsbeschreibung:“ bei leerer Spezifikation) entfernen
+    txt = re.sub(r"(?m)^[^\n:]{1,60}:[ \t]*\n(?=[ \t]*(\n|$))", "", txt.rstrip() + "\n")
+    txt = re.sub(r"\n{3,}", "\n\n", txt).strip() + "\n"
+    betreff = ""
+    if txt.lower().startswith("betreff:"):
+        erste, _, rest = txt.partition("\n")
+        betreff = erste[8:].strip()
+        txt = rest.lstrip("\n")
+    return betreff, txt
+
+
+@app.route("/teilnahme/<int:tid>/anschreiben")
+def anschreiben(tid):
+    t = teilnahme_or_404(tid)
+    v = vorgang_or_404(t["vorgang_id"])
+    vorlagen_ = q("SELECT * FROM vorlagen WHERE typ='Anschreiben' ORDER BY name")
+    passend = {"Vorgemerkt": "Angebotsanfrage", "Angefragt": "Nachfassen", "Rückfrage": "Nachfassen",
+               "Nicht berücksichtigt": "Absage", "Beauftragt": "Auftragserteilung"}.get(t["status"], "Angebotsanfrage")
+    default = next((v_["id"] for v_ in vorlagen_ if v_["name"] == passend), vorlagen_[0]["id"] if vorlagen_ else None)
+    vid_sel = request.args.get("vorlage", type=int) or default
+    vl = next((x_ for x_ in vorlagen_ if x_["id"] == vid_sel), None)
+    betreff, text = vorlage_rendern(vl["inhalt"], v, t) if vl else ("", "")
+    nachfassen = (dt.date.today() + dt.timedelta(days=7)).isoformat()
+    if v["angebotsfrist"]:
+        nachfassen = min(nachfassen, v["angebotsfrist"]) if v["angebotsfrist"] > heute() else nachfassen
+    return render_template("anschreiben.html", t=t, v=v, vorlagen=vorlagen_, vl=vl, betreff=betreff,
+                           text=text, nachfassen=nachfassen)
+
+
+@app.post("/teilnahme/<int:tid>/versendet")
+def als_versendet(tid):
+    t = teilnahme_or_404(tid)
+    vorlage = f("vorlage_name", "Anschreiben")
+    neuer_status = {"Absage": "Nicht berücksichtigt", "Auftragserteilung": "Beauftragt"}.get(vorlage)
+    if neuer_status:
+        x("UPDATE teilnahmen SET status=? WHERE id=?", (neuer_status, tid))
+    elif t["status"] in ("Vorgemerkt", "Angefragt", "Rückfrage"):
+        x("UPDATE teilnahmen SET status='Angefragt', angefragt_am=COALESCE(angefragt_am, ?), nachfassen_am=? WHERE id=?",
+          (heute(), f("nachfassen_am"), tid))
+    log(t["vorgang_id"], f"„{vorlage}“ an {t['firma']} versendet")
+    v = vorgang_or_404(t["vorgang_id"])
+    if vorlage == "Angebotsanfrage" and v["status"] in ("Bedarf", "Spezifikation"):
+        x("UPDATE vorgaenge SET status='Angefragt' WHERE id=?", (v["id"],))
+        log(v["id"], f"Status: {v['status']} → Angefragt")
+    touch(t["vorgang_id"])
+    flash(f"Als versendet markiert: {t['firma']}")
+    return redirect(url_for("vorgang", vid=t["vorgang_id"], tab="anbieter") + f"#t{tid}")
+
+
+@app.route("/vorgang/<int:vid>/dokument/<int:vlid>")
+def dokument(vid, vlid):
+    v = vorgang_or_404(vid)
+    vl = q("SELECT * FROM vorlagen WHERE id=?", (vlid,), one=True) or abort(404)
+    _, text = vorlage_rendern(vl["inhalt"], v)
+    return render_template("druck.html", titel=f"{vl['name']} – {v['titel']}", text=text)
+
+
+@app.route("/vorgang/<int:vid>/vergleich")
+def vergleich_druck(vid):
+    v = vorgang_or_404(vid)
+    return render_template("vergleich_druck.html", v=v, ausw=auswertung(vid))
+
+
+@app.route("/vorlagen")
+def vorlagen():
+    return render_template("vorlagen.html", vorlagen=q("SELECT * FROM vorlagen ORDER BY typ, name"))
+
+
+@app.route("/vorlage/neu", methods=["GET", "POST"])
+@app.route("/vorlage/<int:vlid>", methods=["GET", "POST"])
+def vorlage(vlid=None):
+    vl = q("SELECT * FROM vorlagen WHERE id=?", (vlid,), one=True) if vlid else None
+    if vlid and not vl:
+        abort(404)
+    if request.method == "POST":
+        if request.form.get("aktion") == "loeschen" and vlid:
+            x("DELETE FROM vorlagen WHERE id=?", (vlid,))
+            flash("Vorlage gelöscht.")
+            return redirect(url_for("vorlagen"))
+        daten = (f("name", "Neue Vorlage"), f("typ", "Anschreiben"), request.form.get("inhalt", ""))
+        if vlid:
+            x("UPDATE vorlagen SET name=?, typ=?, inhalt=? WHERE id=?", daten + (vlid,))
+        else:
+            vlid = x("INSERT INTO vorlagen(name,typ,inhalt) VALUES(?,?,?)", daten)
+        flash("Vorlage gespeichert.")
+        return redirect(url_for("vorlage", vlid=vlid))
+    return render_template("vorlage.html", vl=vl)
+
+
+# ---------------------------------------------------------------- Anbieter
+@app.route("/anbieter")
+def anbieter_liste():
+    such = request.args.get("q", "").strip()
+    sql = """SELECT a.*, (SELECT COUNT(*) FROM teilnahmen t WHERE t.anbieter_id=a.id) AS n_vorgaenge,
+             (SELECT COUNT(*) FROM teilnahmen t WHERE t.anbieter_id=a.id AND t.status='Beauftragt') AS n_auftraege
+             FROM anbieter a"""
+    args = []
+    if such:
+        sql += " WHERE a.firma LIKE ? OR a.bereiche LIKE ? OR a.ansprechpartner LIKE ? OR a.notizen LIKE ?"
+        args = [f"%{such}%"] * 4
+    return render_template("anbieter_liste.html", anbieter=q(sql + " ORDER BY a.firma", args), such=such)
+
+
+@app.route("/anbieter/neu", methods=["GET", "POST"])
+@app.route("/anbieter/<int:aid>", methods=["GET", "POST"])
+def anbieter(aid=None):
+    a = q("SELECT * FROM anbieter WHERE id=?", (aid,), one=True) if aid else None
+    if aid and not a:
+        abort(404)
+    if request.method == "POST":
+        if request.form.get("aktion") == "loeschen" and aid:
+            x("DELETE FROM anbieter WHERE id=?", (aid,))
+            flash("Anbieter gelöscht.")
+            return redirect(url_for("anbieter_liste"))
+        if not f("firma"):
+            flash("Bitte Firmennamen angeben.")
+            return redirect(request.url)
+        felder = [f(k) for k in ("firma", "ansprechpartner", "email", "telefon", "adresse", "website", "bereiche", "notizen")]
+        if aid:
+            x("""UPDATE anbieter SET firma=?, ansprechpartner=?, email=?, telefon=?, adresse=?, website=?, bereiche=?, notizen=?
+                 WHERE id=?""", felder + [aid])
+        else:
+            aid = x("""INSERT INTO anbieter(firma,ansprechpartner,email,telefon,adresse,website,bereiche,notizen,created_at)
+                       VALUES(?,?,?,?,?,?,?,?,?)""", felder + [jetzt()])
+        flash("Anbieter gespeichert.")
+        return redirect(url_for("anbieter", aid=aid))
+    teil = []
+    if aid:
+        teil = q("""SELECT t.*, v.titel, v.status AS v_status, v.bereich,
+                    (SELECT netto FROM angebote o WHERE o.teilnahme_id=t.id AND netto IS NOT NULL ORDER BY eingang_am DESC, id DESC LIMIT 1) AS preis
+                    FROM teilnahmen t JOIN vorgaenge v ON v.id=t.vorgang_id WHERE t.anbieter_id=? ORDER BY v.updated_at DESC""", (aid,))
+    return render_template("anbieter.html", a=a, teil=teil, bereiche=bereiche())
+
+
+# ---------------------------------------------------------------- Fristen & Erinnerungen
+@app.route("/fristen")
+def fristen_seite():
+    alle = fristen()
+    t = heute()
+    woche = (dt.date.today() + dt.timedelta(days=7)).isoformat()
+    gruppen = [
+        ("Überfällig", [i for i in alle if i["datum"] < t]),
+        ("Heute", [i for i in alle if i["datum"] == t]),
+        ("Nächste 7 Tage", [i for i in alle if t < i["datum"] <= woche]),
+        ("Später", [i for i in alle if i["datum"] > woche]),
+    ]
+    erledigt = q("""SELECT e.*, v.titel FROM erinnerungen e LEFT JOIN vorgaenge v ON v.id=e.vorgang_id
+                    WHERE e.erledigt=1 ORDER BY e.datum DESC LIMIT 20""")
+    vorgaenge = q(f"SELECT id,titel FROM vorgaenge WHERE status IN ({','.join('?' * len(AKTIV))}) ORDER BY titel", AKTIV)
+    return render_template("fristen.html", gruppen=gruppen, erledigt=erledigt, vorgaenge=vorgaenge)
+
+
+@app.post("/erinnerung")
+def erinnerung_neu():
+    vid = request.form.get("vorgang_id", type=int)
+    if f("datum") and f("text"):
+        x("INSERT INTO erinnerungen(vorgang_id,datum,text) VALUES(?,?,?)", (vid, f("datum"), f("text")))
+        if vid:
+            log(vid, f"Erinnerung angelegt: {f('text')} ({fmt_datum(f('datum'))})")
+    return redirect(request.referrer or url_for("fristen_seite"))
+
+
+@app.post("/erinnerung/<int:eid>")
+def erinnerung_aendern(eid):
+    e = q("SELECT * FROM erinnerungen WHERE id=?", (eid,), one=True) or abort(404)
+    aktion = request.form.get("aktion")
+    if aktion == "loeschen":
+        x("DELETE FROM erinnerungen WHERE id=?", (eid,))
+    elif aktion == "verschieben":
+        neu = (dt.date.fromisoformat(max(e["datum"], heute())) + dt.timedelta(days=int(request.form.get("tage", 7)))).isoformat()
+        x("UPDATE erinnerungen SET datum=? WHERE id=?", (neu, eid))
+    else:
+        x("UPDATE erinnerungen SET erledigt=1-erledigt WHERE id=?", (eid,))
+    return redirect(request.referrer or url_for("fristen_seite"))
+
+
+@app.route("/fristen.ics")
+def fristen_ics():
+    def esc(s):
+        return (s or "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
+    stamp = dt.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    zeilen = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Ausschreibungen//DE", "CALSCALE:GREGORIAN",
+              "X-WR-CALNAME:Ausschreibungen – Fristen"]
+    for i, it in enumerate(fristen()):
+        d = it["datum"][:10].replace("-", "")
+        ende = (dt.date.fromisoformat(it["datum"][:10]) + dt.timedelta(days=1)).strftime("%Y%m%d")
+        zeilen += ["BEGIN:VEVENT", f"UID:frist-{i}-{d}-{abs(hash(it['text'])) % 10**8}@ausschreibungen",
+                   f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{d}", f"DTEND;VALUE=DATE:{ende}",
+                   f"SUMMARY:{esc(it['art'] + ': ' + it['text'])}", "END:VEVENT"]
+    zeilen.append("END:VCALENDAR")
+    return Response("\r\n".join(zeilen) + "\r\n", mimetype="text/calendar",
+                    headers={"Content-Disposition": "attachment; filename=ausschreibungen-fristen.ics"})
+
+
+# ---------------------------------------------------------------- Start
+init_db()
+
+if __name__ == "__main__":
+    url = f"http://127.0.0.1:{PORT}"
+    import socket
+    with socket.socket() as s_:
+        if s_.connect_ex(("127.0.0.1", PORT)) == 0:   # läuft schon -> nur Browser öffnen
+            webbrowser.open(url)
+            sys.exit(0)
+    if not os.environ.get("AUSSCHREIBUNG_NO_BROWSER"):
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    print(f"Ausschreibungen läuft unter {url}  (Beenden mit Strg+C)")
+    app.run(host="127.0.0.1", port=PORT, debug=False, threaded=True)

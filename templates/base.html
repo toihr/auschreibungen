@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Ausschreibungen{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{ url_for('dashboard') }}">◆ Ausschreibungen</a>
+  <nav>
+    <a href="{{ url_for('dashboard') }}" class="{{ 'on' if request.endpoint in ('dashboard','vorgang','vorgang_neu') }}">Vorgänge</a>
+    <a href="{{ url_for('fristen_seite') }}" class="{{ 'on' if request.endpoint=='fristen_seite' }}">Fristen{% if ueberfaellig %}<span class="dot" title="überfällig">{{ ueberfaellig }}</span>{% endif %}</a>
+    <a href="{{ url_for('anbieter_liste') }}" class="{{ 'on' if request.endpoint in ('anbieter_liste','anbieter') }}">Anbieter</a>
+    <a href="{{ url_for('vorlagen') }}" class="{{ 'on' if request.endpoint in ('vorlagen','vorlage') }}">Vorlagen</a>
+  </nav>
+  <a class="btn primary" href="{{ url_for('vorgang_neu') }}">+ Neuer Vorgang</a>
+</header>
+<main>
+{% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}
+{% block content %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
