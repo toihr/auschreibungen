@@ -1,5 +1,12 @@
-name: Windows-EXE bauen
-on: [push, workflow_dispatch]
+name: Windows-EXE bauen & Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # nötig zum Anlegen des Releases
+
 jobs:
   build:
     runs-on: windows-latest
@@ -9,5 +16,13 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt pyinstaller
       - run: pyinstaller --noconfirm --onefile --name Ausschreibungen --add-data "templates;templates" --add-data "static;static" app.py
-      - uses: actions/upload-artifact@v4
-        with: { name: Ausschreibungen-exe, path: dist/Ausschreibungen.exe }
+      - name: Release erstellen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.${{ github.run_number }}"
+          gh release create "$TAG" dist/Ausschreibungen.exe \
+            --title "Ausschreibungen $TAG" \
+            --notes "Automatischer Build vom $(date +%d.%m.%Y) – Commit ${GITHUB_SHA::7}: $(git log -1 --pretty=%s)" \
+            --latest
