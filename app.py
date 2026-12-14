@@ -1293,8 +1293,11 @@ def update_pruefen():
 
 @app.route("/info")
 def info():
+    desktop_cfg = {"mcpServers": {"ausschreibungen": mcp_bruecke()}}
     return render_template("info.html", data=DATA, installiert=INSTALLIERT, frozen=getattr(sys, "frozen", False),
-                           repo=REPO, windows=os.name == "nt")
+                           repo=REPO, windows=os.name == "nt", port=PORT, werkzeuge=MCP_WERKZEUGE,
+                           desktop_json=json.dumps(desktop_cfg, indent=2, ensure_ascii=False),
+                           desktop_eingetragen=claude_desktop_status())
 
 
 @app.post("/update/pruefen")
@@ -1340,6 +1343,74 @@ def beenden():
     threading.Timer(0.5, lambda: os._exit(0)).start()
     return render_template("meldung.html", titel="App beendet",
                            text="Ausschreibungen wurde beendet. Du kannst dieses Fenster schließen. Zum Weiterarbeiten die App einfach wieder starten.")
+
+
+# ---------------------------------------------------------------- MCP (KI-Zugriff)
+import mcp_server
+MCP_WERKZEUGE = mcp_server.einrichten(app, globals())
+
+
+def mcp_bruecke():
+    """Befehl, mit dem MCP-Clients (Claude Desktop) die stdio-Brücke starten."""
+    if getattr(sys, "frozen", False):
+        return dict(command=os.path.join(BASE, "Ausschreibungen-MCP.exe"), args=[])
+    return dict(command=sys.executable, args=[os.path.join(BASE, "mcp_bridge.py")])
+
+
+def claude_desktop_configs():
+    """Mögliche Speicherorte der Claude-Desktop-Konfiguration (normale und Store-Installation)."""
+    pfade = []
+    if os.name == "nt":
+        if os.environ.get("APPDATA"):
+            pfade.append(os.path.join(os.environ["APPDATA"], "Claude", "claude_desktop_config.json"))
+        pk = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Packages")
+        if os.path.isdir(pk):
+            for d in os.listdir(pk):
+                if d.lower().startswith("claude_"):
+                    pfade.append(os.path.join(pk, d, "LocalCache", "Roaming", "Claude", "claude_desktop_config.json"))
+    elif sys.platform == "darwin":
+        pfade.append(os.path.expanduser("~/Library/Application Support/Claude/claude_desktop_config.json"))
+    else:
+        pfade.append(os.path.expanduser("~/.config/Claude/claude_desktop_config.json"))
+    return pfade
+
+
+def claude_desktop_status():
+    for pf in claude_desktop_configs():
+        try:
+            with open(pf, encoding="utf-8") as fh:
+                if "ausschreibungen" in (json.load(fh).get("mcpServers") or {}):
+                    return pf
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+@app.post("/mcp/claude-desktop")
+def mcp_claude_desktop():
+    pfade = claude_desktop_configs()
+    vorhandene = [p_ for p_ in pfade if os.path.exists(p_)] or pfade[:1]
+    if not vorhandene:
+        flash("Claude-Desktop-Konfiguration nicht gefunden.")
+        return redirect(url_for("info") + "#mcp")
+    for pf in vorhandene:
+        try:
+            cfg = {}
+            if os.path.exists(pf):
+                with open(pf, encoding="utf-8") as fh:
+                    inhalt = fh.read().strip()
+                cfg = json.loads(inhalt) if inhalt else {}
+                with open(pf + ".bak", "w", encoding="utf-8") as fh:
+                    fh.write(inhalt)
+            cfg.setdefault("mcpServers", {})["ausschreibungen"] = mcp_bruecke()
+            os.makedirs(os.path.dirname(pf), exist_ok=True)
+            with open(pf, "w", encoding="utf-8") as fh:
+                json.dump(cfg, fh, indent=2, ensure_ascii=False)
+        except (OSError, ValueError) as e:
+            flash(f"Konnte {pf} nicht schreiben: {e}")
+            return redirect(url_for("info") + "#mcp")
+    flash("In Claude Desktop eingetragen – Claude Desktop jetzt komplett beenden und neu starten.")
+    return redirect(url_for("info") + "#mcp")
 
 
 # ---------------------------------------------------------------- Start

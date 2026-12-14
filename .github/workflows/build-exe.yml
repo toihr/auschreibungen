@@ -29,6 +29,12 @@ jobs:
       - name: Portable EXE bauen (ohne Installation)
         run: pyinstaller --noconfirm --onefile --windowed --name Ausschreibungen-portable --add-data "templates;templates" --add-data "static;static" --add-data "version.txt;." app.py
 
+      - name: MCP-Brücke bauen (Konsolenprogramm für Claude Desktop)
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --onefile --console --name Ausschreibungen-MCP mcp_bridge.py
+          cp dist/Ausschreibungen-MCP.exe dist/Ausschreibungen/
+
       - name: Installer bauen (Inno Setup)
         shell: pwsh
         run: |
@@ -46,7 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v$VERSION"
-          printf 'Automatischer Build vom %s – %s\n\n**Ausschreibungen-Setup.exe** – empfohlen: installiert die App, legt Startmenü-Einträge an und aktualisiert sich selbst.\n**Ausschreibungen-portable.exe** – ohne Installation, Daten liegen im Ordner neben der Datei.\n' \
+          printf 'Automatischer Build vom %s – %s\n\n**Ausschreibungen-Setup.exe** – empfohlen: installiert die App, legt Startmenü-Einträge an und aktualisiert sich selbst.\n**Ausschreibungen-portable.exe** – ohne Installation, Daten liegen im Ordner neben der Datei.\n**Ausschreibungen-MCP.exe** – nur für die portable Version nötig (KI-Zugriff aus Claude Desktop); neben die portable EXE legen. Im Setup bereits enthalten.\n' \
             "$(date +%d.%m.%Y)" "$(git log -1 --pretty=%s)" > notes.md
-          gh release create "$TAG" dist/Ausschreibungen-Setup.exe dist/Ausschreibungen-portable.exe \
+          gh release create "$TAG" dist/Ausschreibungen-Setup.exe dist/Ausschreibungen-portable.exe dist/Ausschreibungen-MCP.exe \
             --title "Ausschreibungen $TAG" --notes-file notes.md --latest

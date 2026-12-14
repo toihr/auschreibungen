@@ -39,6 +39,47 @@
     <div class="kv" style="margin-top:16px"><span>Installationsart</span><span>{{ 'Installiert' if installiert else ('Portable' if frozen else 'Entwicklung') }}</span></div>
   </div>
 </div>
+<div class="card" id="mcp" style="margin-top:16px">
+  <div class="row" style="align-items:flex-start">
+    <div style="flex:1"><h2 style="margin-bottom:4px">KI-Zugriff (MCP)</h2>
+      <p class="muted">Claude und andere KI-Assistenten können über das Model Context Protocol auf deine Vorgänge, Anbieter und Angebote zugreifen –
+      lesen, anlegen und aktualisieren. Löschen ist nicht möglich. Alles bleibt lokal auf diesem Rechner.</p></div>
+  </div>
+  <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:8px">
+    <div>
+      <h3>Claude Desktop</h3>
+      {% if desktop_eingetragen %}<p><span class="pill c-vergeben"><span class="dot"></span>Eingetragen</span></p>{% endif %}
+      <form method="post" action="{{ url_for('mcp_claude_desktop') }}" style="margin-bottom:10px">
+        <button class="btn primary" data-confirm="Den Eintrag „ausschreibungen“ in die Claude-Desktop-Konfiguration schreiben? (Eine Sicherung .bak wird angelegt.)">{{ 'Erneut eintragen' if desktop_eingetragen else 'In Claude Desktop eintragen' }}</button>
+      </form>
+      <p class="muted small">Danach Claude Desktop komplett beenden (auch im Infobereich der Taskleiste) und neu starten. Die App muss nicht laufen – sie wird bei Bedarf automatisch gestartet.</p>
+      <details style="margin-top:8px"><summary class="small" style="color:var(--blue)">Manuell eintragen</summary>
+        <p class="muted small" style="margin-top:8px">In <code>claude_desktop_config.json</code> (Claude → Einstellungen → Entwickler → Konfiguration bearbeiten):</p>
+        <textarea id="mcpjson" readonly style="font-family:ui-monospace,Consolas,monospace;font-size:12px;min-height:130px">{{ desktop_json }}</textarea>
+        <button type="button" class="btn small" data-copy="#mcpjson" style="margin-top:6px">Kopieren</button>
+      </details>
+    </div>
+    <div>
+      <h3>Claude Code, VS Code, Cursor &amp; Co.</h3>
+      <p class="muted small">Direkt per HTTP verbinden, solange die App läuft:</p>
+      <input id="mcpurl" readonly value="http://127.0.0.1:{{ port }}/mcp" style="font-family:ui-monospace,Consolas,monospace;font-size:12.5px">
+      <p class="muted small" style="margin:10px 0 4px">Claude Code:</p>
+      <input id="mcpcc" readonly value="claude mcp add --transport http ausschreibungen http://127.0.0.1:{{ port }}/mcp" style="font-family:ui-monospace,Consolas,monospace;font-size:12px">
+      <button type="button" class="btn small" data-copy="#mcpcc" style="margin-top:6px">Befehl kopieren</button>
+    </div>
+  </div>
+  <details style="margin-top:16px"><summary class="small" style="color:var(--blue)">Verfügbare Werkzeuge ({{ werkzeuge|length }})</summary>
+    <div class="list" style="margin-top:10px">
+      {% for name, w in werkzeuge.items() %}
+      <div class="item" style="padding:9px 16px;align-items:flex-start">
+        <span class="pill {{ 'c-angebot-erhalten' if w.spec.annotations.readOnlyHint else 'c-angefragt' }}" style="width:70px;justify-content:center">{{ 'lesen' if w.spec.annotations.readOnlyHint else 'schreiben' }}</span>
+        <div style="flex:1"><b style="font-weight:600">{{ w.spec.title }}</b> <code>{{ name }}</code><div class="muted small">{{ w.spec.description }}</div></div>
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+</div>
+
 <div class="card flat" style="margin-top:16px">
   <div class="row"><div style="flex:1"><b>App beenden</b><div class="muted small">Die App läuft im Hintergrund, auch wenn das Browserfenster geschlossen ist. Hier beendest du sie vollständig.</div></div>
     <form method="post" action="{{ url_for('beenden') }}"><button class="btn danger">Beenden</button></form></div>

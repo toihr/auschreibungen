@@ -54,5 +54,17 @@ Bestehende, unordentliche Listen lassen sich mit einer KI aufbereiten: die Anlei
 `static/ki-anleitung-anbieter.md` (in der App per Klick kopierbar) zusammen mit den Listen an
 Claude/ChatGPT geben – heraus kommt eine importfertige CSV.
 
+## KI-Zugriff (MCP)
+Die App bringt einen MCP-Server mit, über den Claude & Co. Vorgänge, Anbieter, Angebote, Bewertungen
+und Fristen lesen und bearbeiten können (Löschen ist nicht möglich). Alles bleibt lokal.
+
+- **Claude Desktop:** *Info → KI-Zugriff → In Claude Desktop eintragen*, dann Claude Desktop neu starten.
+  Verbunden wird über `Ausschreibungen-MCP.exe` (stdio); die App wird bei Bedarf automatisch gestartet.
+- **Claude Code / VS Code / Cursor:** HTTP-Endpunkt `http://127.0.0.1:5077/mcp`, z. B.
+  `claude mcp add --transport http ausschreibungen http://127.0.0.1:5077/mcp`
+
+Beispiele: „Was steht diese Woche an?“, „Leg einen Vorgang für 10 Wallboxen an und nimm alle Anbieter
+aus dem Bereich Ladeinfrastruktur auf“, „Trag das Angebot aus dieser PDF ein“, „Schreib mir die Nachfass-Mails“.
+
 ## Lizenz
 MIT – siehe [LICENSE](LICENSE). Frei nutzbar, veränderbar und weitergebbar.
