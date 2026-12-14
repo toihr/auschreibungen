@@ -1,0 +1,7 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>{{ titel }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body style="display:grid;place-items:center;min-height:100vh;background:var(--fill)">
+<div class="card" style="max-width:440px;text-align:center;padding:36px">
+  <div class="logo" style="width:44px;height:44px;border-radius:11px;background:linear-gradient(135deg,#0a84ff,#5e5ce6);display:grid;place-items:center;color:#fff;margin:0 auto 16px;font-size:20px">◆</div>
+  <h2>{{ titel }}</h2><p class="muted">{{ text }}</p>
+</div></body></html>

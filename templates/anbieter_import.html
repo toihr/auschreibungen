@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Anbieter importieren{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('anbieter_liste') }}">Anbieter</a><span>›</span></div>
+<div class="page-h"><div><h1>Anbieter importieren</h1><div class="sub">Aus Excel (.xlsx) oder CSV – Spalten werden automatisch erkannt, vor dem Import siehst du eine Vorschau.</div></div></div>
+<div class="grid2" style="grid-template-columns:minmax(0,1fr) 360px">
+  <div>
+    <form class="card" method="post" enctype="multipart/form-data">
+      <h2>1 · Datei wählen</h2>
+      <div class="field"><input type="file" name="datei" accept=".csv,.txt,.xlsx,.xlsm" required></div>
+      <button class="btn primary">Weiter zur Vorschau</button>
+      <p class="muted small" style="margin-top:14px">Erste Zeile = Spaltenüberschriften. Bei Excel wird das erste Tabellenblatt gelesen. Trennzeichen (; oder ,) und Umlaute werden automatisch erkannt.</p>
+    </form>
+
+    <div class="card">
+      <h2>Liste noch nicht im passenden Format?</h2>
+      <p class="muted">Gib einer KI (z. B. Claude oder ChatGPT) deine bestehenden Listen und diese Anleitung – sie baut daraus eine importfertige CSV, führt Dubletten zusammen und ordnet Bereiche zu.</p>
+      <div class="row" style="margin:12px 0">
+        <button type="button" class="btn primary" data-copy="#anleitung">Anleitung für KI kopieren</button>
+        <a class="btn" href="{{ url_for('static', filename='ki-anleitung-anbieter.md') }}" download>Als Datei (.md)</a>
+      </div>
+      <details><summary class="small" style="color:var(--blue)">Anleitung ansehen</summary>
+        <textarea id="anleitung" readonly style="min-height:320px;margin-top:10px;font-size:12.5px;font-family:ui-monospace,Consolas,monospace">{{ anleitung }}</textarea>
+      </details>
+    </div>
+  </div>
+  <div class="card flat">
+    <h3>Erkannte Spalten</h3>
+    {% for feld, lbl, syn in felder %}
+    <div class="kv" style="align-items:flex-start;gap:12px"><b style="font-weight:600;color:var(--text)">{{ lbl }}{% if feld=='firma' %} *{% endif %}</b>
+      <span class="small faint" style="text-align:right">{{ syn[:4]|join(', ') }}</span></div>
+    {% endfor %}
+    <a class="btn small" style="margin-top:14px" href="{{ url_for('anbieter_vorlage') }}">CSV-Vorlage herunterladen</a>
+  </div>
+</div>
+{% endblock %}

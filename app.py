@@ -2,19 +2,37 @@
 Start: python app.py  -> öffnet http://127.0.0.1:5077
 Daten: ./data/ausschreibungen.db und ./data/dateien/
 """
-import os, re, sqlite3, uuid, threading, webbrowser, datetime as dt
+import os, re, io, csv, json, sqlite3, uuid, threading, webbrowser, subprocess, tempfile, configparser
+import urllib.request, datetime as dt
 from flask import (Flask, g, render_template, request, redirect, url_for, abort,
                    send_from_directory, jsonify, Response, flash)
 
 import sys
 if getattr(sys, "frozen", False):          # als .exe (PyInstaller) gestartet
-    RES = sys._MEIPASS                     # Templates/CSS liegen im entpackten Bundle
-    BASE = os.path.dirname(sys.executable) # Daten neben der .exe
+    RES = sys._MEIPASS                     # Templates/CSS liegen im Bundle
+    BASE = os.path.dirname(sys.executable) # Programmordner
 else:
     RES = BASE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.environ.get("AUSSCHREIBUNG_DATA", os.path.join(BASE, "data"))
+
+# Datenordner: 1) Umgebungsvariable  2) ausschreibungen.ini (vom Installer)  3) ./data neben dem Programm
+INI = os.path.join(BASE, "ausschreibungen.ini")
+INSTALLIERT = os.path.exists(INI)
+_cfg = configparser.ConfigParser()
+_cfg.read(INI, encoding="utf-8")
+DATA = os.environ.get("AUSSCHREIBUNG_DATA") or _cfg.get("pfade", "daten", fallback="") or os.path.join(BASE, "data")
 UPLOADS = os.path.join(DATA, "dateien")
+TMP = os.path.join(DATA, "tmp")
 DB = os.path.join(DATA, "ausschreibungen.db")
+LOG = os.path.join(DATA, "app.log")
+
+def _version():
+    try:
+        with open(os.path.join(RES, "version.txt"), encoding="utf-8") as fh:
+            return fh.read().strip() or "dev"
+    except OSError:
+        return "dev"
+VERSION = _version()
+REPO = os.environ.get("AUSSCHREIBUNG_REPO", "toihr/auschreibungen")
 PORT = int(os.environ.get("AUSSCHREIBUNG_PORT", "5077"))
 
 VORGANG_STATUS = ["Bedarf", "Spezifikation", "Angefragt", "Angebote", "Bewertung",
@@ -173,6 +191,7 @@ def x(sql, args=()):
 
 def init_db():
     os.makedirs(UPLOADS, exist_ok=True)
+    os.makedirs(TMP, exist_ok=True)
     con = sqlite3.connect(DB)
     con.executescript(SCHEMA)
     if not con.execute("SELECT 1 FROM vorlagen LIMIT 1").fetchone():
@@ -332,7 +351,7 @@ def _ctx():
     gruppen = {}
     for r in seite:
         gruppen.setdefault(r["bereich"] or "Ohne Bereich", []).append(r)
-    return dict(ueberfaellig=n, sidebar=gruppen, AKTIV=AKTIV, VORGANG_STATUS=VORGANG_STATUS, TEILNAHME_STATUS=TEILNAHME_STATUS,
+    return dict(ueberfaellig=n, sidebar=gruppen, AKTIV=AKTIV, VERSION=VERSION, UPDATE=UPDATE, VORGANG_STATUS=VORGANG_STATUS, TEILNAHME_STATUS=TEILNAHME_STATUS,
                 PRIOS=PRIOS, PRIORITAETEN=PRIORITAETEN, DATEI_KAT=DATEI_KAT, VORLAGE_TYPEN=VORLAGE_TYPEN,
                 heute=heute())
 
@@ -941,6 +960,241 @@ def anbieter(aid=None):
     return render_template("anbieter.html", a=a, teil=teil, bereiche=bereiche())
 
 
+# ---------------------------------------------------------------- Anbieter-Import / -Export
+IMPORT_FELDER = [
+    ("firma", "Firma", ["firma", "firmenname", "unternehmen", "company", "lieferant", "anbieter", "hersteller", "organisation", "name"]),
+    ("ansprechpartner", "Ansprechpartner", ["ansprechpartner", "ansprechperson", "kontaktperson", "kontakt", "contact", "person"]),
+    ("email", "E-Mail", ["email", "mail", "emailadresse", "mailadresse"]),
+    ("telefon", "Telefon", ["telefon", "telefonnummer", "tel", "phone", "mobil", "handy", "rufnummer"]),
+    ("website", "Website", ["website", "webseite", "homepage", "url", "web", "internet"]),
+    ("adresse", "Adresse", ["adresse", "anschrift", "address", "strasse", "straße"]),
+    ("bereiche", "Bereiche", ["bereiche", "bereich", "kategorie", "kategorien", "gewerk", "gewerke", "branche", "leistungen", "tags"]),
+    ("notizen", "Notizen", ["notizen", "notiz", "bemerkung", "bemerkungen", "kommentar", "hinweis", "info"]),
+]
+CSV_KOPF = [lbl for _, lbl, _ in IMPORT_FELDER]
+
+
+def _norm_kopf(s):
+    return re.sub(r"[^a-z0-9äöüß]", "", (s or "").lower())
+
+
+def _norm_firma(s):
+    return re.sub(r"\s+", " ", (s or "").lower()).strip()
+
+
+def tabelle_lesen(file):
+    """Liest CSV/TXT/XLSX und gibt (kopf, zeilen) zurück."""
+    name = (file.filename or "").lower()
+    raw = file.read()
+    if name.endswith((".xlsx", ".xlsm")):
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        ws = wb.worksheets[0]
+        def zelle(c):
+            if c is None:
+                return ""
+            if isinstance(c, float) and c.is_integer():
+                c = int(c)
+            return str(c).strip()
+        rows = [[zelle(c) for c in r] for r in ws.iter_rows(values_only=True)]
+    elif name.endswith(".xls"):
+        raise ValueError("Das alte Excel-Format .xls wird nicht unterstützt – bitte in Excel als .xlsx oder .csv speichern.")
+    else:
+        text = None
+        for enc in ("utf-8-sig", "cp1252", "latin-1"):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        probe = text[:8000]
+        try:
+            dialekt = csv.Sniffer().sniff(probe, delimiters=";,\t|")
+        except csv.Error:
+            dialekt = csv.excel
+            dialekt.delimiter = ";" if probe.count(";") >= probe.count(",") else ","
+        rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), dialekt)]
+    rows = [r for r in rows if any(c for c in r)]
+    if len(rows) < 2:
+        raise ValueError("Die Datei enthält keine Datenzeilen (erste Zeile = Spaltenüberschriften).")
+    kopf = [k or f"Spalte {i + 1}" for i, k in enumerate(rows[0])]
+    breite = max(len(r) for r in rows)
+    kopf += [f"Spalte {i + 1}" for i in range(len(kopf), breite)]
+    zeilen = [r + [""] * (breite - len(r)) for r in rows[1:]]
+    return kopf, zeilen
+
+
+def auto_zuordnung(kopf):
+    norm = [_norm_kopf(k) for k in kopf]
+    zuo, belegt = {}, set()
+    for durchgang in ("exakt", "enthaelt"):
+        for feld, _, syn in IMPORT_FELDER:
+            if feld in zuo:
+                continue
+            for i, k in enumerate(norm):
+                if i in belegt or not k:
+                    continue
+                treffer = k in syn if durchgang == "exakt" else any(sy in k for sy in syn if len(sy) > 3)
+                if treffer:
+                    zuo[feld] = i
+                    belegt.add(i)
+                    break
+    return zuo
+
+
+def import_laden(token):
+    if not re.fullmatch(r"[a-f0-9]{32}", token):
+        abort(404)
+    pfad = os.path.join(TMP, f"import-{token}.json")
+    if not os.path.exists(pfad):
+        flash("Import abgelaufen – bitte Datei erneut hochladen.")
+        return None
+    with open(pfad, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def import_vorschau(daten, zuo):
+    vorhanden = q("SELECT id, firma, email FROM anbieter")
+    nach_firma = {_norm_firma(a["firma"]): a for a in vorhanden}
+    nach_mail = {(a["email"] or "").lower(): a for a in vorhanden if a["email"]}
+    gesehen = set()
+    out = []
+    for z in daten["zeilen"]:
+        rec = {feld: (z[i].strip() if i is not None and i < len(z) else "") for feld, i in zuo.items()}
+        for feld, _, _ in IMPORT_FELDER:
+            rec.setdefault(feld, "")
+        if rec["email"]:
+            rec["email"] = rec["email"].replace("mailto:", "").strip()
+        key = _norm_firma(rec["firma"])
+        if not key:
+            status, ziel = "fehler", None
+        elif key in gesehen:
+            status, ziel = "doppelt", None
+        else:
+            ziel = nach_firma.get(key) or (nach_mail.get(rec["email"].lower()) if rec["email"] else None)
+            status = "vorhanden" if ziel else "neu"
+            gesehen.add(key)
+        out.append(dict(rec=rec, status=status, ziel=ziel))
+    return out
+
+
+@app.route("/anbieter/import", methods=["GET", "POST"])
+def anbieter_import():
+    if request.method == "POST":
+        file = request.files.get("datei")
+        if not file or not file.filename:
+            flash("Bitte eine Datei auswählen.")
+            return redirect(url_for("anbieter_import"))
+        try:
+            kopf, zeilen = tabelle_lesen(file)
+        except Exception as e:  # noqa
+            flash(f"Datei konnte nicht gelesen werden: {e}")
+            return redirect(url_for("anbieter_import"))
+        # alte Import-Reste aufräumen
+        for alt in os.listdir(TMP):
+            pf = os.path.join(TMP, alt)
+            if alt.startswith("import-") and dt.datetime.now().timestamp() - os.path.getmtime(pf) > 86400:
+                os.remove(pf)
+        token = uuid.uuid4().hex
+        with open(os.path.join(TMP, f"import-{token}.json"), "w", encoding="utf-8") as fh:
+            json.dump(dict(datei=file.filename, kopf=kopf, zeilen=zeilen), fh, ensure_ascii=False)
+        return redirect(url_for("anbieter_import_zuordnung", token=token))
+    try:
+        with open(os.path.join(RES, "static", "ki-anleitung-anbieter.md"), encoding="utf-8") as fh:
+            anleitung = fh.read()
+    except OSError:
+        anleitung = ""
+    return render_template("anbieter_import.html", felder=IMPORT_FELDER, anleitung=anleitung)
+
+
+@app.route("/anbieter/import/<token>", methods=["GET", "POST"])
+def anbieter_import_zuordnung(token):
+    daten = import_laden(token)
+    if daten is None:
+        return redirect(url_for("anbieter_import"))
+    quelle = request.form if request.method == "POST" else request.args
+    if any(f"z_{feld}" in quelle for feld, _, _ in IMPORT_FELDER):
+        zuo = {}
+        for feld, _, _ in IMPORT_FELDER:
+            v = quelle.get(f"z_{feld}", "")
+            if v.isdigit():
+                zuo[feld] = int(v)
+    else:
+        zuo = auto_zuordnung(daten["kopf"])
+    modus = quelle.get("modus", "ergaenzen")
+    vorschau = import_vorschau(daten, zuo)
+
+    if request.method == "POST":
+        if "firma" not in zuo:
+            flash("Bitte eine Spalte für „Firma“ zuordnen.")
+            return redirect(url_for("anbieter_import_zuordnung", token=token, **{f"z_{k}": v for k, v in zuo.items()}, modus=modus))
+        neu = akt = ueb = 0
+        for z in vorschau:
+            r = z["rec"]
+            if z["status"] in ("fehler", "doppelt"):
+                ueb += 1
+                continue
+            if z["status"] == "neu":
+                x("""INSERT INTO anbieter(firma,ansprechpartner,email,telefon,adresse,website,bereiche,notizen,created_at)
+                     VALUES(?,?,?,?,?,?,?,?,?)""",
+                  [r["firma"], r["ansprechpartner"] or None, r["email"] or None, r["telefon"] or None, r["adresse"] or None,
+                   r["website"] or None, r["bereiche"] or None, r["notizen"] or None, jetzt()])
+                neu += 1
+                continue
+            if modus == "ueberspringen":
+                ueb += 1
+                continue
+            alt = q("SELECT * FROM anbieter WHERE id=?", (z["ziel"]["id"],), one=True)
+            werte = {}
+            for feld in ("ansprechpartner", "email", "telefon", "adresse", "website", "notizen"):
+                if r[feld] and (modus == "ersetzen" or not alt[feld]):
+                    werte[feld] = r[feld]
+            if r["bereiche"]:
+                b_alt = [b.strip() for b in re.split(r"[,;]", alt["bereiche"] or "") if b.strip()]
+                b_neu = [b.strip() for b in re.split(r"[,;]", r["bereiche"]) if b.strip()]
+                merged = b_alt + [b for b in b_neu if b.lower() not in {a.lower() for a in b_alt}]
+                if merged != b_alt:
+                    werte["bereiche"] = ", ".join(merged)
+            if werte:
+                x(f"UPDATE anbieter SET {', '.join(k + '=?' for k in werte)} WHERE id=?", list(werte.values()) + [alt["id"]])
+                akt += 1
+            else:
+                ueb += 1
+        try:
+            os.remove(os.path.join(TMP, f"import-{token}.json"))
+        except OSError:
+            pass
+        flash(f"Import fertig: {neu} neu, {akt} aktualisiert, {ueb} übersprungen.")
+        return redirect(url_for("anbieter_liste"))
+
+    zaehler = {k: sum(1 for z in vorschau if z["status"] == k) for k in ("neu", "vorhanden", "doppelt", "fehler")}
+    return render_template("anbieter_import_zuordnung.html", token=token, daten=daten, zuo=zuo, felder=IMPORT_FELDER,
+                           vorschau=vorschau, zaehler=zaehler, modus=modus)
+
+
+def _csv_antwort(zeilen, name):
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
+    w.writerow(CSV_KOPF)
+    w.writerows(zeilen)
+    return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+@app.route("/anbieter/export.csv")
+def anbieter_export():
+    rows = q("SELECT * FROM anbieter ORDER BY firma")
+    return _csv_antwort([[r[f] or "" for f, _, _ in IMPORT_FELDER] for r in rows],
+                        f"anbieter-{dt.date.today().isoformat()}.csv")
+
+
+@app.route("/anbieter/vorlage.csv")
+def anbieter_vorlage():
+    return _csv_antwort([["Beispiel Elektro GmbH", "Max Muster", "info@beispiel.de", "+49 89 123456",
+                          "www.beispiel.de", "Musterstr. 1, 80331 München", "Ladeinfrastruktur, Elektro", "Rahmenvertrag bis 2027"]],
+                        "anbieter-vorlage.csv")
+
+
 # ---------------------------------------------------------------- Fristen & Erinnerungen
 @app.route("/fristen")
 def fristen_seite():
@@ -1001,10 +1255,99 @@ def fristen_ics():
                     headers={"Content-Disposition": "attachment; filename=ausschreibungen-fristen.ics"})
 
 
+# ---------------------------------------------------------------- Updates & Info
+UPDATE = dict(geprueft=None, neu=None, url=None, setup_url=None, notizen="", fehler=None, laeuft=False)
+
+
+def version_tuple(v):
+    nums = re.findall(r"\d+", v or "")
+    return tuple(int(n) for n in nums) if nums else (0,)
+
+
+def update_pruefen():
+    """Fragt das neueste GitHub-Release ab und merkt sich, ob es neuer ist."""
+    if UPDATE["laeuft"]:
+        return
+    UPDATE["laeuft"] = True
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                     headers={"Accept": "application/vnd.github+json", "User-Agent": "Ausschreibungen-App"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            daten = json.load(r)
+        tag = daten.get("tag_name", "")
+        UPDATE.update(fehler=None, neu=None, setup_url=None, url=daten.get("html_url"), notizen=daten.get("body") or "")
+        if VERSION == "dev" or version_tuple(tag) > version_tuple(VERSION):
+            UPDATE["neu"] = tag if VERSION != "dev" else None
+        for a in daten.get("assets", []):
+            if a.get("name", "").lower().endswith("setup.exe"):
+                UPDATE["setup_url"] = a.get("browser_download_url")
+    except urllib.error.HTTPError as e:
+        UPDATE["fehler"] = ("Keine Release-Informationen gefunden (Repository privat oder noch kein Release)."
+                            if e.code == 404 else f"GitHub antwortet mit Fehler {e.code}.")
+    except Exception:
+        UPDATE["fehler"] = "Keine Verbindung zu GitHub."
+    finally:
+        UPDATE["geprueft"] = dt.datetime.now().strftime("%d.%m.%Y %H:%M")
+        UPDATE["laeuft"] = False
+
+
+@app.route("/info")
+def info():
+    return render_template("info.html", data=DATA, installiert=INSTALLIERT, frozen=getattr(sys, "frozen", False),
+                           repo=REPO, windows=os.name == "nt")
+
+
+@app.post("/update/pruefen")
+def update_pruefen_route():
+    update_pruefen()
+    if UPDATE["neu"]:
+        flash(f"Neue Version {UPDATE['neu']} verfügbar.")
+    elif UPDATE["fehler"]:
+        flash(UPDATE["fehler"])
+    else:
+        flash("Du hast die neueste Version.")
+    return redirect(url_for("info"))
+
+
+@app.post("/update/installieren")
+def update_installieren():
+    if not (UPDATE["setup_url"] and os.name == "nt" and getattr(sys, "frozen", False)):
+        return redirect(UPDATE["url"] or url_for("info"))
+    ziel = os.path.join(tempfile.gettempdir(), f"Ausschreibungen-Setup-{UPDATE['neu']}.exe")
+    try:
+        req = urllib.request.Request(UPDATE["setup_url"], headers={"User-Agent": "Ausschreibungen-App"})
+        with urllib.request.urlopen(req, timeout=120) as r, open(ziel, "wb") as fh:
+            fh.write(r.read())
+    except Exception:
+        flash("Download fehlgeschlagen – bitte manuell über die Release-Seite installieren.")
+        return redirect(url_for("info"))
+    # Installer im Hintergrund starten (zeigt Fortschritt, startet die App danach neu) und uns beenden
+    subprocess.Popen([ziel, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], close_fds=True)
+    threading.Timer(1.0, lambda: os._exit(0)).start()
+    return render_template("meldung.html", titel="Update wird installiert",
+                           text=f"Version {UPDATE['neu']} wird installiert. Die App startet danach automatisch neu – dieses Fenster kannst du schließen.")
+
+
+@app.post("/ordner-oeffnen")
+def ordner_oeffnen():
+    if os.name == "nt":
+        os.startfile(DATA)  # noqa
+    return redirect(url_for("info"))
+
+
+@app.post("/beenden")
+def beenden():
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return render_template("meldung.html", titel="App beendet",
+                           text="Ausschreibungen wurde beendet. Du kannst dieses Fenster schließen. Zum Weiterarbeiten die App einfach wieder starten.")
+
+
 # ---------------------------------------------------------------- Start
 init_db()
 
 if __name__ == "__main__":
+    if sys.stdout is None or sys.stderr is None:      # Fenster-Version ohne Konsole -> in Logdatei schreiben
+        sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8", buffering=1)
     url = f"http://127.0.0.1:{PORT}"
     import socket
     with socket.socket() as s_:
@@ -1013,5 +1356,7 @@ if __name__ == "__main__":
             sys.exit(0)
     if not os.environ.get("AUSSCHREIBUNG_NO_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    print(f"Ausschreibungen läuft unter {url}  (Beenden mit Strg+C)")
+    if not os.environ.get("AUSSCHREIBUNG_NO_UPDATE"):
+        threading.Thread(target=update_pruefen, daemon=True).start()
+    print(f"Ausschreibungen {VERSION} läuft unter {url}  – Daten: {DATA}")
     app.run(host="127.0.0.1", port=PORT, debug=False, threaded=True)

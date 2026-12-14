@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Info & Updates{% endblock %}
+{% block content %}
+<div class="page-h"><div><h1>Info &amp; Updates</h1><div class="sub">Ausschreibungen {{ VERSION }}</div></div></div>
+<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  <div class="card">
+    <h2>Updates</h2>
+    {% if UPDATE.neu %}
+      <div class="callout" style="margin-bottom:14px"><div><div class="k">Neue Version verfügbar</div><div class="t">{{ UPDATE.neu }} <span class="muted" style="font-weight:400">(installiert: {{ VERSION }})</span></div></div></div>
+      {% if UPDATE.notizen %}<p class="muted small">{{ UPDATE.notizen }}</p>{% endif %}
+      <div class="row" style="margin-top:12px">
+        {% if installiert and windows and frozen and UPDATE.setup_url %}
+        <form method="post" action="{{ url_for('update_installieren') }}"><button class="btn primary" data-confirm="Update jetzt herunterladen und installieren? Die App wird dabei kurz beendet und startet danach neu.">Jetzt aktualisieren</button></form>
+        {% endif %}
+        <a class="btn" href="{{ UPDATE.url }}" target="_blank">Release-Seite öffnen</a>
+      </div>
+    {% elif UPDATE.fehler %}
+      <p class="muted">{{ UPDATE.fehler }}</p>
+    {% elif UPDATE.geprueft %}
+      <p>✓ Du verwendest die neueste Version.</p>
+    {% else %}
+      <p class="muted">Noch nicht geprüft.</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('update_pruefen_route') }}" class="row" style="margin-top:14px">
+      <button class="btn">Jetzt nach Updates suchen</button>
+      {% if UPDATE.geprueft %}<span class="faint small">Zuletzt geprüft: {{ UPDATE.geprueft }}</span>{% endif %}
+    </form>
+    <p class="faint small" style="margin-top:14px">Die App prüft bei jedem Start automatisch, ob auf GitHub ({{ repo }}) ein neueres Release liegt.</p>
+  </div>
+  <div class="card">
+    <h2>Speicherort</h2>
+    <div class="kv"><span>Datenordner</span></div>
+    <code style="display:block;word-break:break-all;padding:8px 10px;margin-bottom:12px">{{ data }}</code>
+    <p class="muted small">Enthält <b>ausschreibungen.db</b> (alle Vorgänge, Anbieter, Angebote) und den Ordner <b>dateien</b> (hochgeladene PDFs). Zum Sichern diesen Ordner kopieren.</p>
+    <div class="row" style="margin-top:12px">
+      {% if windows %}<form method="post" action="{{ url_for('ordner_oeffnen') }}"><button class="btn">Ordner öffnen</button></form>{% endif %}
+      <a class="btn" href="{{ url_for('anbieter_export') }}">Anbieter als CSV exportieren</a>
+    </div>
+    <div class="kv" style="margin-top:16px"><span>Installationsart</span><span>{{ 'Installiert' if installiert else ('Portable' if frozen else 'Entwicklung') }}</span></div>
+  </div>
+</div>
+<div class="card flat" style="margin-top:16px">
+  <div class="row"><div style="flex:1"><b>App beenden</b><div class="muted small">Die App läuft im Hintergrund, auch wenn das Browserfenster geschlossen ist. Hier beendest du sie vollständig.</div></div>
+    <form method="post" action="{{ url_for('beenden') }}"><button class="btn danger">Beenden</button></form></div>
+</div>
+{% endblock %}

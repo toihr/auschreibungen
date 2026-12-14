@@ -29,7 +29,11 @@
     {% endfor %}
     <a class="nav small" href="{{ url_for('dashboard', archiv=1) }}" style="color:var(--text2);margin-top:6px"><span class="ic">⌂</span>Archiv</a>
 
-    <div class="foot"><a class="btn primary" style="width:100%;justify-content:center" href="{{ url_for('vorgang_neu') }}">＋ Neuer Vorgang</a></div>
+    <div class="foot">
+      {% if UPDATE.neu %}<a class="update-hint" href="{{ url_for('info') }}"><b>Update verfügbar</b><span>Version {{ UPDATE.neu }} installieren →</span></a>{% endif %}
+      <a class="btn primary" style="width:100%;justify-content:center" href="{{ url_for('vorgang_neu') }}">＋ Neuer Vorgang</a>
+      <a class="nav small {{ 'on' if request.endpoint=='info' }}" href="{{ url_for('info') }}" style="margin-top:8px;color:var(--text2);font-size:12px"><span class="ic">ⓘ</span>Version {{ VERSION }}</a>
+    </div>
   </aside>
   <div class="content">
     <div class="page">{% block content %}{% endblock %}</div>

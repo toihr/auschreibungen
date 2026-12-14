@@ -3,6 +3,8 @@
 {% block content %}
 <div class="page-h"><div><h1>Anbieter</h1><div class="sub">{{ anbieter|length }} Firmen</div></div><span class="spacer"></span>
   <form method="get"><input type="search" name="q" value="{{ such }}" placeholder="Firma, Bereich, Kontakt …" style="width:260px"></form>
+  <a class="btn" href="{{ url_for('anbieter_import') }}">Importieren</a>
+  <a class="btn" href="{{ url_for('anbieter_export') }}" title="Alle Anbieter als CSV">Exportieren</a>
   <a class="btn primary" href="{{ url_for('anbieter') }}">＋ Neuer Anbieter</a></div>
 <div class="list">
   {% for a in anbieter %}

@@ -1,4 +1,4 @@
-name: Windows-EXE bauen & Release
+name: Windows-Build & Release
 on:
   push:
     branches: [main]
@@ -14,15 +14,39 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+
+      - name: Versionsnummer festlegen
+        shell: bash
+        run: |
+          echo "VERSION=1.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "v1.${{ github.run_number }}" > version.txt
+
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --noconfirm --onefile --name Ausschreibungen --add-data "templates;templates" --add-data "static;static" app.py
+
+      - name: Programm bauen (für den Installer)
+        run: pyinstaller --noconfirm --windowed --name Ausschreibungen --add-data "templates;templates" --add-data "static;static" --add-data "version.txt;." app.py
+
+      - name: Portable EXE bauen (ohne Installation)
+        run: pyinstaller --noconfirm --onefile --windowed --name Ausschreibungen-portable --add-data "templates;templates" --add-data "static;static" --add-data "version.txt;." app.py
+
+      - name: Installer bauen (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
+          }
+          & $iscc.FullName "/DMyAppVersion=$env:VERSION" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Release erstellen
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.${{ github.run_number }}"
-          gh release create "$TAG" dist/Ausschreibungen.exe \
-            --title "Ausschreibungen $TAG" \
-            --notes "Automatischer Build vom $(date +%d.%m.%Y) – Commit ${GITHUB_SHA::7}: $(git log -1 --pretty=%s)" \
-            --latest
+          TAG="v$VERSION"
+          printf 'Automatischer Build vom %s – %s\n\n**Ausschreibungen-Setup.exe** – empfohlen: installiert die App, legt Startmenü-Einträge an und aktualisiert sich selbst.\n**Ausschreibungen-portable.exe** – ohne Installation, Daten liegen im Ordner neben der Datei.\n' \
+            "$(date +%d.%m.%Y)" "$(git log -1 --pretty=%s)" > notes.md
+          gh release create "$TAG" dist/Ausschreibungen-Setup.exe dist/Ausschreibungen-portable.exe \
+            --title "Ausschreibungen $TAG" --notes-file notes.md --latest

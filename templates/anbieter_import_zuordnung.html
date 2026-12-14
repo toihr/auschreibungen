@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Import – Vorschau{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('anbieter_liste') }}">Anbieter</a><span>›</span><a href="{{ url_for('anbieter_import') }}">Importieren</a><span>›</span></div>
+<div class="page-h"><div><h1>Vorschau</h1><div class="sub">{{ daten.datei }} · {{ daten.zeilen|length }} Zeilen</div></div></div>
+
+<form method="get" id="zform">
+  <div class="card">
+    <h2>2 · Spalten zuordnen</h2>
+    <div class="fields" style="grid-template-columns:repeat(4,minmax(150px,1fr))">
+      {% for feld, lbl, _ in felder %}
+      <div class="field"><label>{{ lbl }}{% if feld=='firma' %} *{% endif %}</label>
+        <select name="z_{{ feld }}" data-autosubmit>
+          <option value="">– nicht importieren –</option>
+          {% for k in daten.kopf %}<option value="{{ loop.index0 }}" {{ 'selected' if zuo.get(feld)==loop.index0 }}>{{ k }}</option>{% endfor %}
+        </select></div>
+      {% endfor %}
+    </div>
+    <div class="field" style="max-width:560px"><label>Bereits vorhandene Anbieter</label>
+      <select name="modus" data-autosubmit>
+        <option value="ergaenzen" {{ 'selected' if modus=='ergaenzen' }}>Ergänzen – nur leere Felder füllen, Bereiche zusammenführen</option>
+        <option value="ersetzen" {{ 'selected' if modus=='ersetzen' }}>Überschreiben – Werte aus der Datei übernehmen</option>
+        <option value="ueberspringen" {{ 'selected' if modus=='ueberspringen' }}>Überspringen – nicht verändern</option>
+      </select></div>
+  </div>
+</form>
+
+<div class="row" style="margin:22px 0 10px">
+  <h2 style="margin:0">3 · Prüfen</h2>
+  <span class="pill c-angebot-erhalten"><span class="dot"></span>{{ zaehler.neu }} neu</span>
+  <span class="pill c-angefragt"><span class="dot"></span>{{ zaehler.vorhanden }} bereits vorhanden</span>
+  {% if zaehler.doppelt %}<span class="pill"><span class="dot"></span>{{ zaehler.doppelt }} doppelt in Datei</span>{% endif %}
+  {% if zaehler.fehler %}<span class="pill" style="background:var(--red-bg);color:var(--red)">{{ zaehler.fehler }} ohne Firma</span>{% endif %}
+  <span class="spacer"></span>
+  <form method="post">
+    {% for feld, i in zuo.items() %}<input type="hidden" name="z_{{ feld }}" value="{{ i }}">{% endfor %}
+    <input type="hidden" name="modus" value="{{ modus }}">
+    <button class="btn primary" {{ 'disabled' if 'firma' not in zuo }}>Import starten</button>
+  </form>
+</div>
+<div class="list" style="overflow-x:auto">
+<table>
+  <thead><tr><th></th>{% for feld, lbl, _ in felder if feld in zuo %}<th>{{ lbl }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for z in vorschau[:300] %}
+  <tr style="{{ 'opacity:.45' if z.status in ('fehler','doppelt') or (z.status=='vorhanden' and modus=='ueberspringen') }}">
+    <td class="nowrap">
+      {% if z.status=='neu' %}<span class="pill c-angebot-erhalten">Neu</span>
+      {% elif z.status=='vorhanden' %}<span class="pill c-angefragt" title="Vorhanden als {{ z.ziel.firma }}">{{ {'ergaenzen':'Ergänzen','ersetzen':'Überschreiben','ueberspringen':'Überspringen'}[modus] }}</span>
+      {% elif z.status=='doppelt' %}<span class="pill">Doppelt</span>
+      {% else %}<span class="pill" style="background:var(--red-bg);color:var(--red)">Keine Firma</span>{% endif %}
+    </td>
+    {% for feld, lbl, _ in felder if feld in zuo %}<td class="small">{{ z.rec[feld] }}</td>{% endfor %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if vorschau|length > 300 %}<p class="muted small" style="margin-top:8px">Vorschau zeigt die ersten 300 von {{ vorschau|length }} Zeilen – importiert werden alle.</p>{% endif %}
+{% endblock %}
