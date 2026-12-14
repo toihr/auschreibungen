@@ -53,3 +53,6 @@ Vorschau mit Dubletten-Prüfung, dann importieren. Export und CSV-Vorlage ebenfa
 Bestehende, unordentliche Listen lassen sich mit einer KI aufbereiten: die Anleitung
 `static/ki-anleitung-anbieter.md` (in der App per Klick kopierbar) zusammen mit den Listen an
 Claude/ChatGPT geben – heraus kommt eine importfertige CSV.
+
+## Lizenz
+MIT – siehe [LICENSE](LICENSE). Frei nutzbar, veränderbar und weitergebbar.
