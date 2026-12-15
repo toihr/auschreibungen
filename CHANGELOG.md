@@ -5,6 +5,8 @@ beim nächsten Build wird daraus automatisch die neue Versionsnummer, und der Ab
 
 ## Unveröffentlicht
 
+## v1.8 – 15.12.2026
+
 ### Neu
 - **Anforderungsprüfung:** Im Reiter *Bewertung* je Anforderung und Anbieter festhalten, ob sie erfüllt, teilweise oder nicht erfüllt ist – per Klick. Erfüllungsgrad (gewichtet Muss 3 · Soll 2 · Kann 1) und Warnung „Muss verfehlt“ je Anbieter.
 - Neues Bewertungskriterium **„Anford. auto“**: Punkte werden aus dem Erfüllungsgrad berechnet (Standard beim Kriterien-Vorschlag).
