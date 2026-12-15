@@ -5,6 +5,8 @@ beim nächsten Build wird daraus automatisch die neue Versionsnummer, und der Ab
 
 ## Unveröffentlicht
 
+## v1.9 – 15.12.2026
+
 ### Verbessert – Barrierefreiheit (nach Prüfung gegen Apples Human Interface Guidelines)
 - **Bessere Lesbarkeit:** Alle Texte erreichen jetzt das Kontrastverhältnis von mindestens 4,5:1 – Nebentexte, Orange, Grün, Blau sowie rote und grüne Abzeichen wurden leicht abgedunkelt.
 - **Sichtbarer Fokus:** Bei Bedienung per Tastatur zeigt jedes Element einen blauen Fokusrahmen (auch Phasenleiste, Anforderungsprüfung, Aufklapp-Pfeile, Datumsfelder).
