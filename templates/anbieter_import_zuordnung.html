@@ -9,15 +9,15 @@
     <h2>2 · Spalten zuordnen</h2>
     <div class="fields" style="grid-template-columns:repeat(4,minmax(150px,1fr))">
       {% for feld, lbl, _ in felder %}
-      <div class="field"><label>{{ lbl }}{% if feld=='firma' %} *{% endif %}</label>
-        <select name="z_{{ feld }}" data-autosubmit>
+      <div class="field"><label for="z-{{ feld }}">{{ lbl }}{% if feld=='firma' %} *{% endif %}</label>
+        <select name="z_{{ feld }}" id="z-{{ feld }}" data-autosubmit>
           <option value="">– nicht importieren –</option>
           {% for k in daten.kopf %}<option value="{{ loop.index0 }}" {{ 'selected' if zuo.get(feld)==loop.index0 }}>{{ k }}</option>{% endfor %}
         </select></div>
       {% endfor %}
     </div>
-    <div class="field" style="max-width:560px"><label>Bereits vorhandene Anbieter</label>
-      <select name="modus" data-autosubmit>
+    <div class="field" style="max-width:560px"><label for="z-modus">Bereits vorhandene Anbieter</label>
+      <select name="modus" id="z-modus" data-autosubmit>
         <option value="ergaenzen" {{ 'selected' if modus=='ergaenzen' }}>Ergänzen – nur leere Felder füllen, Bereiche zusammenführen</option>
         <option value="ersetzen" {{ 'selected' if modus=='ersetzen' }}>Überschreiben – Werte aus der Datei übernehmen</option>
         <option value="ueberspringen" {{ 'selected' if modus=='ueberspringen' }}>Überspringen – nicht verändern</option>

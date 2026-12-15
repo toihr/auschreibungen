@@ -68,6 +68,9 @@ und Fristen lesen und bearbeiten können (Löschen ist nicht möglich). Alles bl
 Beispiele: „Was steht diese Woche an?“, „Leg einen Vorgang für 10 Wallboxen an und nimm alle Anbieter
 aus dem Bereich Ladeinfrastruktur auf“, „Trag das Angebot aus dieser PDF ein“, „Schreib mir die Nachfass-Mails“.
 
+## Offene Punkte
+Siehe [TODO.md](TODO.md).
+
 ## Changelog
 Siehe [CHANGELOG.md](CHANGELOG.md). Neue Einträge unter „Unveröffentlicht“ werden beim Build automatisch
 zur neuen Version und erscheinen als Release-Notiz.

@@ -4,16 +4,17 @@
 <div class="crumb"><a href="{{ url_for('vorlagen') }}">Vorlagen</a><span>›</span></div>
 <form method="post">
   <div class="row" style="flex-wrap:nowrap;margin-bottom:16px">
-    <input class="bare title-input" name="name" value="{{ vl.name if vl else '' }}" placeholder="Name der Vorlage" required style="flex:1">
-    <select name="typ" style="width:150px">{% for t in VORLAGE_TYPEN %}<option {{ 'selected' if vl and vl.typ==t }}>{{ t }}</option>{% endfor %}</select>
+    <h1 class="sr-only">{{ vl.name if vl else 'Neue Vorlage' }}</h1>
+    <input class="bare title-input" name="name" aria-label="Name der Vorlage" value="{{ vl.name if vl else '' }}" placeholder="Name der Vorlage" required style="flex:1">
+    <select name="typ" style="width:150px" aria-label="Typ der Vorlage">{% for t in VORLAGE_TYPEN %}<option {{ 'selected' if vl and vl.typ==t }}>{{ t }}</option>{% endfor %}</select>
   </div>
   <div class="grid2">
-    <div class="letter"><textarea id="inhalt" name="inhalt">{{ vl.inhalt if vl else 'Betreff: \n\n{{anrede}}\n\n\n\nMit freundlichen Grüßen\n' }}</textarea>
+    <div class="letter"><textarea id="inhalt" name="inhalt" aria-label="Inhalt der Vorlage">{{ vl.inhalt if vl else 'Betreff: \n\n{{anrede}}\n\n\n\nMit freundlichen Grüßen\n' }}</textarea>
       <div class="row" style="margin-top:14px"><button class="btn primary">Speichern</button><span class="spacer"></span>
         {% if vl %}<button class="btn ghost danger" name="aktion" value="loeschen" data-confirm="Vorlage löschen?">Löschen</button>{% endif %}</div>
     </div>
     <div class="card flat">
-      <h3>Platzhalter</h3>
+      <h2 class="h3">Platzhalter</h2>
       <p class="muted small">Klicken fügt an der Cursorposition ein.</p>
       <div class="ph">{% for p in ['anrede','firma','ansprechpartner','vorgang','bereich','bedarf','anforderungen','spezifikation','frist','datum','budget','angefragt_am','angebot_netto'] %}<code>{{ '{{' }}{{ p }}{{ '}}' }}</code>{% endfor %}</div>
       <p class="muted small" style="margin-top:14px">Die erste Zeile „Betreff: …“ wird zum E-Mail-Betreff. Überschriften mit leerem Inhalt werden automatisch weggelassen.</p>

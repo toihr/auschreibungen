@@ -26,7 +26,8 @@
 <div class="crumb"><a href="{{ url_for('dashboard') }}">Übersicht</a><span>›</span>
   {% if v.bereich %}<a href="{{ url_for('dashboard', bereich=v.bereich) }}">{{ v.bereich }}</a>{% else %}<span>Ohne Bereich</span>{% endif %}</div>
 <div class="row" style="align-items:flex-start;flex-wrap:nowrap">
-  <input class="bare title-input" form="vform" name="titel" value="{{ v.titel }}" required style="flex:1">
+  <h1 class="sr-only">{{ v.titel }}</h1>
+  <input class="bare title-input" form="vform" name="titel" value="{{ v.titel }}" required style="flex:1" aria-label="Titel des Vorgangs">
   <details class="menu" style="margin-top:6px">
     <summary class="btn">Aktionen ▾</summary>
     <div>
@@ -71,39 +72,39 @@
 {% if tab == 'uebersicht' %}
 <div class="grid2">
   <div class="doc">
-    <h3>Bedarf / Ausgangslage</h3>
-    <textarea class="bare autosize" form="vform" name="bedarf" placeholder="Was wird benötigt und warum?">{{ v.bedarf or '' }}</textarea>
+    <h2 class="h3">Bedarf / Ausgangslage</h2>
+    <textarea class="bare autosize" form="vform" name="bedarf" aria-label="Bedarf / Ausgangslage" placeholder="Was wird benötigt und warum?">{{ v.bedarf or '' }}</textarea>
 
-    <h3 id="anforderungen">Anforderungen</h3>
+    <h2 class="h3" id="anforderungen">Anforderungen</h2>
     {% for a in anf %}
     <form class="anf" method="post" action="{{ url_for('anforderung_speichern', aid=a.id) }}" data-autosave>
       <span class="pm pm-{{ a.prio }}"></span>
-      <input name="text" value="{{ a.text }}">
-      <select name="prio" onchange="this.closest('.anf').querySelector('.pm').className='pm pm-'+this.value">{% for p in PRIOS %}<option {{ 'selected' if p==a.prio }}>{{ p }}</option>{% endfor %}</select>
-      <button class="btn ghost icon small x" name="aktion" value="loeschen" title="Entfernen">✕</button>
+      <input name="text" value="{{ a.text }}" aria-label="Anforderung">
+      <select name="prio" aria-label="Priorität von „{{ a.text }}“" onchange="this.closest('.anf').querySelector('.pm').className='pm pm-'+this.value">{% for p in PRIOS %}<option {{ 'selected' if p==a.prio }}>{{ p }}</option>{% endfor %}</select>
+      <button class="btn ghost icon small x" name="aktion" value="loeschen" title="Entfernen" aria-label="Anforderung „{{ a.text }}“ entfernen">✕</button>
     </form>
     {% endfor %}
     <form class="add-line" method="post" action="{{ url_for('anforderung_neu', vid=v.id) }}">
-      <span class="faint">＋</span>
-      <input name="text" placeholder="Anforderung hinzufügen … (Enter)" {{ 'autofocus' if request.args.get('focus')=='anf' }}>
-      <select name="prio">{% for p in PRIOS %}<option>{{ p }}</option>{% endfor %}</select>
+      <span class="faint" aria-hidden="true">＋</span>
+      <input name="text" placeholder="Anforderung hinzufügen … (Enter)" aria-label="Neue Anforderung" {{ 'autofocus' if request.args.get('focus')=='anf' }}>
+      <select name="prio" aria-label="Priorität der neuen Anforderung">{% for p in PRIOS %}<option>{{ p }}</option>{% endfor %}</select>
     </form>
 
-    <h3>Spezifikation / Leistungsbeschreibung</h3>
-    <textarea class="bare autosize" form="vform" name="spezifikation" placeholder="Technische Details, Mengen, Rahmenbedingungen …">{{ v.spezifikation or '' }}</textarea>
+    <h2 class="h3">Spezifikation / Leistungsbeschreibung</h2>
+    <textarea class="bare autosize" form="vform" name="spezifikation" aria-label="Spezifikation / Leistungsbeschreibung" placeholder="Technische Details, Mengen, Rahmenbedingungen …">{{ v.spezifikation or '' }}</textarea>
 
-    <h3>Interne Notizen</h3>
-    <textarea class="bare autosize" form="vform" name="notizen" placeholder="Nur für dich – erscheint nicht in Anschreiben.">{{ v.notizen or '' }}</textarea>
+    <h2 class="h3">Interne Notizen</h2>
+    <textarea class="bare autosize" form="vform" name="notizen" aria-label="Interne Notizen" placeholder="Nur für dich – erscheint nicht in Anschreiben.">{{ v.notizen or '' }}</textarea>
   </div>
 
   <div>
     <div class="card flat">
       <div class="props">
-        <label>Bereich</label><input class="bare" form="vform" name="bereich" value="{{ v.bereich or '' }}" list="bereiche" placeholder="–">
-        <label>Priorität</label><select class="bare" form="vform" name="prioritaet">{% for p in PRIORITAETEN %}<option {{ 'selected' if p==v.prioritaet }}>{{ p }}</option>{% endfor %}</select>
-        <label>Budget netto</label><input class="bare" form="vform" name="budget" value="{{ ('%.2f'|format(v.budget)).replace('.',',') if v.budget is not none else '' }}" inputmode="decimal" placeholder="–">
-        <label>Angebotsfrist</label><input class="bare" type="date" form="vform" name="angebotsfrist" value="{{ v.angebotsfrist or '' }}">
-        <label>Entscheidung</label><input class="bare" type="date" form="vform" name="entscheidung_bis" value="{{ v.entscheidung_bis or '' }}">
+        <label for="p-bereich">Bereich</label><input class="bare" form="vform" name="bereich" id="p-bereich" value="{{ v.bereich or '' }}" list="bereiche" placeholder="–">
+        <label for="p-prioritaet">Priorität</label><select class="bare" form="vform" name="prioritaet" id="p-prioritaet">{% for p in PRIORITAETEN %}<option {{ 'selected' if p==v.prioritaet }}>{{ p }}</option>{% endfor %}</select>
+        <label for="p-budget">Budget netto</label><input class="bare" form="vform" name="budget" id="p-budget" value="{{ ('%.2f'|format(v.budget)).replace('.',',') if v.budget is not none else '' }}" inputmode="decimal" placeholder="–">
+        <label for="p-angebotsfrist">Angebotsfrist</label><input class="bare" type="date" form="vform" name="angebotsfrist" id="p-angebotsfrist" value="{{ v.angebotsfrist or '' }}">
+        <label for="p-entscheidung_bis">Entscheidung</label><input class="bare" type="date" form="vform" name="entscheidung_bis" id="p-entscheidung_bis" value="{{ v.entscheidung_bis or '' }}">
       </div>
       <datalist id="bereiche">{% for b in bereiche %}<option>{{ b }}</option>{% endfor %}</datalist>
     </div>
@@ -117,18 +118,18 @@
     </div>
 
     <div class="card flat">
-      <h3>Erinnerungen</h3>
+      <h2 class="h3">Erinnerungen</h2>
       {% for e in erinnerungen %}
       <div class="row" style="padding:3px 0;gap:8px;flex-wrap:nowrap;{{ 'opacity:.45' if e.erledigt }}">
-        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><input type="checkbox" {{ 'checked' if e.erledigt }} data-autosubmit></form>
+        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><input type="checkbox" {{ 'checked' if e.erledigt }} data-autosubmit aria-label="„{{ e.text }}“ erledigt"></form>
         <span style="flex:1;font-size:13.5px;{{ 'text-decoration:line-through' if e.erledigt }}">{{ e.text }}<br><span class="frist {{ e.datum|frist if not e.erledigt }}">{{ e.datum|datum }}</span></span>
-        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost icon small" name="aktion" value="loeschen">✕</button></form>
+        <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost icon small" name="aktion" value="loeschen" aria-label="Erinnerung „{{ e.text }}“ löschen">✕</button></form>
       </div>
       {% endfor %}
       <form method="post" action="{{ url_for('erinnerung_neu') }}" style="margin-top:8px">
         <input type="hidden" name="vorgang_id" value="{{ v.id }}">
-        <input name="text" placeholder="Neue Erinnerung …" required style="margin-bottom:6px">
-        <div class="row" style="flex-wrap:nowrap"><input type="date" name="datum" required><button class="btn">＋</button></div>
+        <input name="text" placeholder="Neue Erinnerung …" required style="margin-bottom:6px" aria-label="Text der neuen Erinnerung">
+        <div class="row" style="flex-wrap:nowrap"><input type="date" name="datum" required aria-label="Datum der Erinnerung"><button class="btn" aria-label="Erinnerung anlegen">＋</button></div>
       </form>
     </div>
   </div>
@@ -161,20 +162,20 @@
   {% set preis = (offs|selectattr('netto')|first).netto if offs|selectattr('netto')|list else none %}
   <div class="vrow" id="t{{ t.id }}">
     <div class="item rowclick" data-row="#d{{ t.id }}" title="Klicken für Angebote &amp; Details" style="{{ 'opacity:.55' if t.status in ('Abgesagt','Nicht berücksichtigt') }}">
-      <button class="toggle" data-toggle="#d{{ t.id }}" title="Details">›</button>
+      <button class="toggle" data-toggle="#d{{ t.id }}" title="Details" aria-label="Angebote und Details von {{ t.firma }}" aria-expanded="false" aria-controls="d{{ t.id }}">›</button>
       <div style="flex:1;min-width:0">
         <div class="firma">{{ t.firma }}{% if offs %} <span class="pill" style="margin-left:6px;font-weight:500">{{ offs|length }} Angebot{{ 'e' if offs|length > 1 }}</span>{% endif %}</div>
         <div class="sub">{{ t.ansprechpartner or '' }}{% if t.ansprechpartner and t.email %} · {% endif %}{{ t.email or '' }}
           {% if t.nachfassen_am and t.status in ('Angefragt','Rückfrage') %} · <span class="frist {{ t.nachfassen_am|frist }}">nachfassen {{ t.nachfassen_am|tage }}</span>{% endif %}</div>
       </div>
-      <div class="vsteps c-{{ t.status|slug }}" title="Angefragt → Angebot → Entscheidung">{% for i in range(3) %}<i class="{{ 'on' if i < stufe }}"></i>{% endfor %}</div>
+      <div class="vsteps c-{{ t.status|slug }}" title="Angefragt → Angebot → Entscheidung" aria-hidden="true">{% for i in range(3) %}<i class="{{ 'on' if i < stufe }}"></i>{% endfor %}</div>
       <form method="post" action="{{ url_for('teilnahme_speichern', tid=t.id) }}">
         <input type="hidden" name="angefragt_am" value="{{ t.angefragt_am or '' }}"><input type="hidden" name="nachfassen_am" value="{{ t.nachfassen_am or '' }}"><input type="hidden" name="notizen" value="{{ t.notizen or '' }}">
-        <select name="status" class="stat-sel c-{{ t.status|slug }}" data-autosubmit>{% for s in TEILNAHME_STATUS %}<option {{ 'selected' if s==t.status }}>{{ s }}</option>{% endfor %}</select>
+        <select name="status" class="stat-sel c-{{ t.status|slug }}" data-autosubmit aria-label="Status von {{ t.firma }}">{% for s in TEILNAHME_STATUS %}<option {{ 'selected' if s==t.status }}>{{ s }}</option>{% endfor %}</select>
       </form>
       <div class="price {{ 'best' if preis and preis == ausw.minp }}">{{ preis|eur if preis else '' }}</div>
       <details class="menu">
-        <summary class="btn ghost icon">⋯</summary>
+        <summary class="btn ghost icon" aria-label="Weitere Aktionen für {{ t.firma }}">⋯</summary>
         <div>
           <div class="lbl">Anschreiben</div>
           {% for a in anschreiben %}<a href="{{ url_for('anschreiben', tid=t.id, vorlage=a.id) }}">{{ a.name }}</a>{% endfor %}
@@ -186,7 +187,7 @@
       </details>
     </div>
     <div class="det" id="d{{ t.id }}" hidden>
-      <div class="row" style="margin-bottom:8px"><h3 style="margin:0">Anfrage</h3><span class="spacer"></span>
+      <div class="row" style="margin-bottom:8px"><h2 class="h3" style="margin:0">Anfrage</h2><span class="spacer"></span>
         <a class="small" href="{{ url_for('anbieter', aid=t.anbieter_id) }}">Stammdaten von {{ t.firma }} →</a></div>
       <form class="fields" method="post" action="{{ url_for('teilnahme_speichern', tid=t.id) }}" data-autosave>
         <input type="hidden" name="status" value="{{ t.status }}">
@@ -194,7 +195,7 @@
         <div class="field"><label>Nachfassen am</label><input type="date" name="nachfassen_am" value="{{ t.nachfassen_am or '' }}"></div>
         <div class="field"><label>Notiz</label><input name="notizen" value="{{ t.notizen or '' }}" placeholder="–"></div>
       </form>
-      <h3 style="margin-top:4px">Angebote</h3>
+      <h2 class="h3" style="margin-top:4px">Angebote</h2>
       {% for o in offs %}
       <div class="offer">
         <span class="p {{ 'best' if o.netto and o.netto == ausw.minp }}" style="{{ 'color:var(--green)' if o.netto and o.netto == ausw.minp }}">{{ o.netto|eur or 'ohne Preis' }}</span>
@@ -205,8 +206,8 @@
         {% if o.datei_id %}<a class="small" href="{{ url_for('datei', did=o.datei_id) }}" target="_blank">📎 {{ o.originalname }}</a>{% endif %}
         {% if o.notizen %}<span class="muted small">{{ o.notizen }}</span>{% endif %}
         <span class="spacer"></span>
-        <button class="btn ghost small" data-toggle="#oe{{ o.id }}" title="Angebot bearbeiten">✎ Bearbeiten</button>
-        <form method="post" action="{{ url_for('angebot_loeschen', oid=o.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Angebot löschen?" title="Löschen">✕</button></form>
+        <button class="btn ghost small" data-toggle="#oe{{ o.id }}" title="Angebot bearbeiten" aria-expanded="false">✎ Bearbeiten</button>
+        <form method="post" action="{{ url_for('angebot_loeschen', oid=o.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Angebot löschen?" title="Löschen" aria-label="Angebot löschen">✕</button></form>
       </div>
       {{ angebot_form(o, url_for('angebot_speichern', oid=o.id), 'oe' ~ o.id, 'Änderungen speichern', 'anbieter') }}
       {% else %}<div class="faint small" style="padding:4px 0">Noch kein Angebot.</div>{% endfor %}
@@ -241,9 +242,9 @@
 <div class="list" style="overflow-x:auto">
 <table class="cmp">
   <thead><tr>
-    <th style="width:28px"></th><th style="min-width:200px">Anbieter</th><th class="right" style="min-width:140px">Netto</th>
+    <th style="width:28px"><span class="sr-only">Rang</span></th><th style="min-width:200px">Anbieter</th><th class="right" style="min-width:140px">Netto</th>
     <th class="right">zum günstigsten</th>{% if vg.budget %}<th class="right">vs. Budget</th>{% endif %}
-    {% if vg.hat_anforderungen %}<th class="c">Anforderungen</th>{% endif %}<th>Lieferzeit</th><th>Gültig bis</th>{% if vg.hat_bewertung %}<th class="right">Bewertung</th>{% endif %}<th></th>
+    {% if vg.hat_anforderungen %}<th class="c">Anforderungen</th>{% endif %}<th>Lieferzeit</th><th>Gültig bis</th>{% if vg.hat_bewertung %}<th class="right">Bewertung</th>{% endif %}<th><span class="sr-only">Aktionen</span></th>
   </tr></thead>
   <tbody>
   {% for z in vg.zeilen %}
@@ -263,7 +264,7 @@
     <td class="small nowrap">{{ z.o.lieferzeit or '–' }}</td>
     <td class="nowrap">{% if z.o.gueltig_bis %}<span class="frist {{ z.o.gueltig_bis|frist }}">{{ z.o.gueltig_bis|datum }}</span>{% else %}<span class="faint">–</span>{% endif %}</td>
     {% if vg.hat_bewertung %}<td class="right nowrap">{% if z.score is not none %}<b>{{ z.score }}</b>{% if z.rang %}<span class="rank {{ 'win' if z.rang==1 }}">{{ z.rang }}</span>{% endif %}{% else %}<span class="faint">–</span>{% endif %}</td>{% endif %}
-    <td class="right nowrap" style="padding-left:4px">{% if z.o.datei_id %}<a class="btn ghost icon small" href="{{ url_for('datei', did=z.o.datei_id) }}" target="_blank" title="Angebots-PDF öffnen">📎</a>{% endif %}<button class="btn ghost icon small" data-toggle="#ve{{ z.o.id }}" title="Angebot bearbeiten">✎</button></td>
+    <td class="right nowrap" style="padding-left:4px">{% if z.o.datei_id %}<a class="btn ghost icon small" href="{{ url_for('datei', did=z.o.datei_id) }}" target="_blank" title="Angebots-PDF öffnen" aria-label="Angebots-PDF von {{ z.t.firma }} öffnen">📎</a>{% endif %}<button class="btn ghost icon small" data-toggle="#ve{{ z.o.id }}" title="Angebot bearbeiten" aria-label="Angebot von {{ z.t.firma }} bearbeiten" aria-expanded="false">✎</button></td>
   </tr>
   <tr class="editrow"><td colspan="11" style="padding:0;border:none">
     <div style="padding:0 16px">{{ angebot_form(z.o, url_for('angebot_speichern', oid=z.o.id), 've' ~ z.o.id, 'Änderungen speichern', 'angebote') }}</div></td></tr>
@@ -276,7 +277,7 @@
 </table>
 </div>
 {% if vg.ausstehend %}
-<h3 style="margin:22px 0 8px">Noch ausstehend</h3>
+<h2 class="h3" style="margin:22px 0 8px">Noch ausstehend</h2>
 <div class="list">
   {% for t in vg.ausstehend %}
   <a class="item" href="?tab=anbieter#t{{ t.id }}" style="padding:10px 18px">
@@ -308,7 +309,8 @@
       {% if loop.first or a.prio != erf.anf[loop.index0-1].prio %}<tr class="grp"><td colspan="{{ erf.teil|length + 1 }}">{{ a.prio }}-Anforderungen</td></tr>{% endif %}
       <tr><td><span class="pm pm-{{ a.prio }}" style="display:inline-block;vertical-align:-3px;margin-right:8px"></span>{{ a.text }}</td>
       {% for t in erf.teil %}{% set w = erf.werte.get((a.id, t.id)) %}{% set wv = w.wert if w else '' %}
-        <td class="c"><button type="button" class="erf-btn e-{{ wv or 'offen' }}" data-a="{{ a.id }}" data-t="{{ t.id }}" data-w="{{ wv }}"
+        <td class="c"><button type="button" class="erf-btn e-{{ wv or 'offen' }}" data-a="{{ a.id }}" data-t="{{ t.id }}" data-w="{{ wv }}" data-label="{{ a.text }} – {{ t.firma }}"
+          aria-label="{{ a.text }} – {{ t.firma }}: {{ {'ja':'erfüllt','teilweise':'teilweise erfüllt','nein':'nicht erfüllt','':'nicht geprüft'}[wv] }}"
           title="{{ t.firma }}: {{ {'ja':'erfüllt','teilweise':'teilweise erfüllt','nein':'nicht erfüllt','':'noch nicht geprüft'}[wv] }}">{{ SYM[wv] }}</button></td>
       {% endfor %}</tr>
     {% endfor %}
@@ -346,7 +348,7 @@
           {% for t in ausw.teil %}{% set w = ausw.zellen[(k.id, t.id)] %}
           <td class="{{ 'win' if ausw.rang.get(t.id)==1 }}">
             {% if k.typ in ('preis','anforderungen') %}<span class="auto" title="automatisch berechnet">{{ w if w is not none else '–' }}</span>
-            {% else %}<input name="p_{{ k.id }}_{{ t.id }}" value="{{ ('%g'|format(w)) if w is not none else '' }}" inputmode="decimal" placeholder="–">{% endif %}
+            {% else %}<input name="p_{{ k.id }}_{{ t.id }}" value="{{ ('%g'|format(w)) if w is not none else '' }}" inputmode="decimal" placeholder="–" aria-label="{{ k.name }} – {{ t.firma }} (0–10 Punkte)">{% endif %}
           </td>{% endfor %}
         </tr>
         {% endfor %}
@@ -368,18 +370,18 @@
     {% endif %}
   </div>
   <div class="card flat">
-    <h3>Kriterien & Gewichtung</h3>
+    <h2 class="h3">Kriterien & Gewichtung</h2>
     {% for k in ausw.krit %}
     <form class="anf" method="post" action="{{ url_for('kriterium_speichern', kid=k.id) }}">
-      <input name="name" value="{{ k.name }}" data-autosubmit style="border:none;background:transparent;padding:6px 4px">
-      <input name="gewicht" value="{{ '%g'|format(k.gewicht) }}" data-autosubmit style="width:46px;text-align:center;border:none;background:#fff;padding:4px" title="Gewicht">
-      <select name="typ" data-autosubmit style="width:92px"><option value="manuell" {{ 'selected' if k.typ=='manuell' }}>manuell</option><option value="preis" {{ 'selected' if k.typ=='preis' }}>Preis auto</option><option value="anforderungen" {{ 'selected' if k.typ=='anforderungen' }}>Anford. auto</option></select>
-      <button class="btn ghost icon small x" name="aktion" value="loeschen">✕</button>
+      <input name="name" value="{{ k.name }}" data-autosubmit style="border:none;background:transparent;padding:6px 4px" aria-label="Name des Kriteriums">
+      <input name="gewicht" value="{{ '%g'|format(k.gewicht) }}" data-autosubmit style="width:46px;text-align:center;border:none;background:#fff;padding:4px" title="Gewicht" aria-label="Gewicht von {{ k.name }}">
+      <select name="typ" data-autosubmit style="width:92px" aria-label="Art von {{ k.name }}"><option value="manuell" {{ 'selected' if k.typ=='manuell' }}>manuell</option><option value="preis" {{ 'selected' if k.typ=='preis' }}>Preis auto</option><option value="anforderungen" {{ 'selected' if k.typ=='anforderungen' }}>Anford. auto</option></select>
+      <button class="btn ghost icon small x" name="aktion" value="loeschen" aria-label="Kriterium {{ k.name }} entfernen">✕</button>
     </form>
     {% endfor %}
     <form class="add-line" method="post" action="{{ url_for('kriterium_neu', vid=v.id) }}">
-      <span class="faint">＋</span><input name="name" placeholder="Kriterium hinzufügen …">
-      <input name="gewicht" value="10" style="width:46px;text-align:center" title="Gewicht">
+      <span class="faint" aria-hidden="true">＋</span><input name="name" placeholder="Kriterium hinzufügen …" aria-label="Neues Kriterium">
+      <input name="gewicht" value="10" style="width:46px;text-align:center" title="Gewicht" aria-label="Gewicht des neuen Kriteriums">
       <input type="hidden" name="typ" value="manuell">
     </form>
     {% if not ausw.krit %}
@@ -402,14 +404,14 @@
 </form>
 <div class="list">
 <table>
-  <thead><tr><th>Datei</th><th>Kategorie</th><th>Anbieter</th><th>Größe</th><th>Datum</th><th></th></tr></thead>
+  <thead><tr><th>Datei</th><th>Kategorie</th><th>Anbieter</th><th>Größe</th><th>Datum</th><th><span class="sr-only">Aktionen</span></th></tr></thead>
   <tbody>
   {% for d in dateien %}
   <tr><td><a href="{{ url_for('datei', did=d.id) }}" target="_blank">{{ d.originalname }}</a></td>
     <td><span class="tag">{{ d.kategorie }}</span></td><td>{{ d.firma or '' }}</td>
     <td class="muted">{{ d.groesse|groesse }}</td><td class="muted">{{ d.hochgeladen_am|datum }}</td>
-    <td class="right nowrap"><a class="btn ghost icon small" href="{{ url_for('datei', did=d.id, download=1) }}" title="Herunterladen">⬇</a>
-      <form method="post" action="{{ url_for('datei_loeschen', did=d.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Datei löschen?">✕</button></form></td></tr>
+    <td class="right nowrap"><a class="btn ghost icon small" href="{{ url_for('datei', did=d.id, download=1) }}" title="Herunterladen" aria-label="{{ d.originalname }} herunterladen">⬇</a>
+      <form method="post" action="{{ url_for('datei_loeschen', did=d.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Datei löschen?" aria-label="{{ d.originalname }} löschen">✕</button></form></td></tr>
   {% else %}<tr><td colspan="6" class="empty">Noch keine Dateien.</td></tr>{% endfor %}
   </tbody>
 </table>

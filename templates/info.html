@@ -56,16 +56,16 @@
       <p class="muted small">Danach Claude Desktop komplett beenden (auch im Infobereich der Taskleiste) und neu starten. Die App muss nicht laufen – sie wird bei Bedarf automatisch gestartet.</p>
       <details style="margin-top:8px"><summary class="small" style="color:var(--blue)">Manuell eintragen</summary>
         <p class="muted small" style="margin-top:8px">In <code>claude_desktop_config.json</code> (Claude → Einstellungen → Entwickler → Konfiguration bearbeiten):</p>
-        <textarea id="mcpjson" readonly style="font-family:ui-monospace,Consolas,monospace;font-size:12px;min-height:130px">{{ desktop_json }}</textarea>
+        <textarea id="mcpjson" readonly aria-label="Konfiguration für Claude Desktop" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;min-height:130px">{{ desktop_json }}</textarea>
         <button type="button" class="btn small" data-copy="#mcpjson" style="margin-top:6px">Kopieren</button>
       </details>
     </div>
     <div>
       <h3>Claude Code, VS Code, Cursor &amp; Co.</h3>
       <p class="muted small">Direkt per HTTP verbinden, solange die App läuft:</p>
-      <input id="mcpurl" readonly value="http://127.0.0.1:{{ port }}/mcp" style="font-family:ui-monospace,Consolas,monospace;font-size:12.5px">
+      <input id="mcpurl" readonly aria-label="MCP-Adresse" value="http://127.0.0.1:{{ port }}/mcp" style="font-family:ui-monospace,Consolas,monospace;font-size:12.5px">
       <p class="muted small" style="margin:10px 0 4px">Claude Code:</p>
-      <input id="mcpcc" readonly value="claude mcp add --transport http ausschreibungen http://127.0.0.1:{{ port }}/mcp" style="font-family:ui-monospace,Consolas,monospace;font-size:12px">
+      <input id="mcpcc" readonly aria-label="Befehl für Claude Code" value="claude mcp add --transport http ausschreibungen http://127.0.0.1:{{ port }}/mcp" style="font-family:ui-monospace,Consolas,monospace;font-size:12px">
       <button type="button" class="btn small" data-copy="#mcpcc" style="margin-top:6px">Befehl kopieren</button>
     </div>
   </div>

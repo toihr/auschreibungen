@@ -3,7 +3,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const toast = (txt = '✓ Gespeichert', err = false) => {
   const t = $('#toast'); if (!t) return;
   t.textContent = txt; t.style.color = err ? '#d70015' : '';
-  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1400);
+  t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2500);
 };
 
 // Auto-Submit (normaler Reload) für Elemente mit data-autosubmit
@@ -47,8 +47,10 @@ document.querySelectorAll('textarea.autosize').forEach(ta => { grow(ta); ta.addE
 // ---------- Auf-/Zuklappen ----------
 function setOpen(panel, open) {
   panel.hidden = !open;
-  const btn = document.querySelector(`[data-toggle="#${panel.id}"].toggle`);
-  if (btn) btn.classList.toggle('open', open);
+  document.querySelectorAll(`[data-toggle="#${panel.id}"]`).forEach(btn => {
+    btn.setAttribute('aria-expanded', open);
+    if (btn.classList.contains('toggle')) btn.classList.toggle('open', open);
+  });
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-toggle]');
@@ -107,7 +109,9 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('.erf-btn'); if (!b) return;
   const neu = ERF[(ERF.indexOf(b.dataset.w) + 1) % ERF.length];
   const alt = b.dataset.w;
+  const ERF_TXT = { '': 'nicht geprüft', ja: 'erfüllt', teilweise: 'teilweise erfüllt', nein: 'nicht erfüllt' };
   b.dataset.w = neu; b.className = 'erf-btn e-' + (neu || 'offen'); b.textContent = ERF_SYM[neu];
+  b.setAttribute('aria-label', `${b.dataset.label}: ${ERF_TXT[neu]}`);
   try {
     const r = await fetch('/erfuellung', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ anforderung_id: +b.dataset.a, teilnahme_id: +b.dataset.t, wert: neu }) });

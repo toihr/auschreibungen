@@ -5,6 +5,16 @@ beim nächsten Build wird daraus automatisch die neue Versionsnummer, und der Ab
 
 ## Unveröffentlicht
 
+### Verbessert – Barrierefreiheit (nach Prüfung gegen Apples Human Interface Guidelines)
+- **Bessere Lesbarkeit:** Alle Texte erreichen jetzt das Kontrastverhältnis von mindestens 4,5:1 – Nebentexte, Orange, Grün, Blau sowie rote und grüne Abzeichen wurden leicht abgedunkelt.
+- **Sichtbarer Fokus:** Bei Bedienung per Tastatur zeigt jedes Element einen blauen Fokusrahmen (auch Phasenleiste, Anforderungsprüfung, Aufklapp-Pfeile, Datumsfelder).
+- Löschen-Knöpfe bei Anforderungen und Kriterien sind jetzt auch per Tastatur erreichbar (vorher nur beim Darüberfahren mit der Maus).
+- Alle Eingabefelder, Auswahllisten und Symbol-Buttons haben Beschriftungen für Screenreader und Sprachsteuerung.
+- Seitenstruktur: Hauptbereich, Hauptüberschrift auf jeder Seite, saubere Überschriften-Reihenfolge, Link „Zum Inhalt springen“.
+- Meldungen bleiben länger sichtbar, pausieren beim Darüberfahren, lassen sich schließen und werden von Screenreadern vorgelesen.
+- Aufklapp-Buttons melden ihren Zustand (offen/geschlossen); die Anforderungsprüfung sagt den aktuellen Wert an.
+- Offene Punkte (Dunkelmodus, Zoom, Klickflächen) stehen in `TODO.md`.
+
 ## v1.8 – 15.12.2026
 
 ### Neu

@@ -63,7 +63,7 @@
       {% elif z.min_preis %}<small>bestes Angebot</small>{{ z.min_preis|eur }}
       {% elif z.budget %}<small>Budget</small>{{ z.budget|eur }}{% endif %}
     </div>
-    <span class="chev">›</span>
+    <span class="chev" aria-hidden="true">›</span>
   </a>
   {% endfor %}
 </div>

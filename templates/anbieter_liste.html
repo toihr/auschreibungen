@@ -2,7 +2,7 @@
 {% block title %}Anbieter{% endblock %}
 {% block content %}
 <div class="page-h"><div><h1>Anbieter</h1><div class="sub">{{ anbieter|length }} Firmen</div></div><span class="spacer"></span>
-  <form method="get"><input type="search" name="q" value="{{ such }}" placeholder="Firma, Bereich, Kontakt …" style="width:260px"></form>
+  <form method="get"><input type="search" name="q" value="{{ such }}" placeholder="Firma, Bereich, Kontakt …" style="width:260px" aria-label="Anbieter durchsuchen"></form>
   <a class="btn" href="{{ url_for('anbieter_import') }}">Importieren</a>
   <a class="btn" href="{{ url_for('anbieter_export') }}" title="Alle Anbieter als CSV">Exportieren</a>
   <a class="btn primary" href="{{ url_for('anbieter') }}">＋ Neuer Anbieter</a></div>
@@ -13,7 +13,7 @@
       <div class="muted small">{{ a.ansprechpartner or '' }}{% if a.ansprechpartner and a.email %} · {% endif %}{{ a.email or '' }}</div></div>
     <div style="width:260px" class="row">{% for b in (a.bereiche or '').split(',') if b.strip() %}<span class="tag">{{ b.strip() }}</span>{% endfor %}</div>
     <div class="muted small" style="width:150px;text-align:right">{{ a.n_vorgaenge }} Vorgänge{% if a.n_auftraege %} · {{ a.n_auftraege }} Aufträge{% endif %}</div>
-    <span class="faint" style="font-size:18px">›</span>
+    <span class="faint" style="font-size:18px" aria-hidden="true">›</span>
   </a>
   {% else %}<div class="empty">Keine Anbieter gefunden.</div>{% endfor %}
 </div>

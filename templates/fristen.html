@@ -6,7 +6,7 @@
 <div class="grid2">
 <div>
 {% for name, items in gruppen %}{% if items %}
-<h3 style="margin:18px 0 8px;{{ 'color:var(--red)' if name=='Überfällig' }}">{{ name }} · {{ items|length }}</h3>
+<h2 class="h3" style="margin:18px 0 8px;{{ 'color:var(--red)' if name=='Überfällig' }}">{{ name }} · {{ items|length }}</h2>
 <div class="list agenda">
   {% for i in items %}
   <div class="item">
@@ -25,16 +25,16 @@
 </div>
 <div>
   <form class="card flat" method="post" action="{{ url_for('erinnerung_neu') }}">
-    <h3>Neue Erinnerung</h3>
-    <div class="field"><input name="text" placeholder="Was?" required></div>
-    <div class="field"><input type="date" name="datum" required></div>
-    <div class="field"><select name="vorgang_id"><option value="">Kein Vorgang</option>{% for v in vorgaenge %}<option value="{{ v.id }}">{{ v.titel }}</option>{% endfor %}</select></div>
+    <h2 class="h3">Neue Erinnerung</h2>
+    <div class="field"><input name="text" placeholder="Was?" required aria-label="Text der Erinnerung"></div>
+    <div class="field"><input type="date" name="datum" required aria-label="Datum"></div>
+    <div class="field"><select name="vorgang_id" aria-label="Zugehöriger Vorgang"><option value="">Kein Vorgang</option>{% for v in vorgaenge %}<option value="{{ v.id }}">{{ v.titel }}</option>{% endfor %}</select></div>
     <button class="btn primary">Hinzufügen</button>
   </form>
   {% if erledigt %}
-  <div class="card flat"><h3>Zuletzt erledigt</h3>
+  <div class="card flat"><h2 class="h3">Zuletzt erledigt</h2>
     {% for e in erledigt %}<div class="row small muted" style="flex-wrap:nowrap;gap:6px">
-      <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost icon small" title="Wieder öffnen">↺</button></form>
+      <form method="post" action="{{ url_for('erinnerung_aendern', eid=e.id) }}" class="inline"><button class="btn ghost icon small" title="Wieder öffnen" aria-label="„{{ e.text }}“ wieder öffnen">↺</button></form>
       <span style="text-decoration:line-through">{{ e.text }}</span></div>{% endfor %}
   </div>{% endif %}
 </div>

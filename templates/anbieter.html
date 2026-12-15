@@ -4,26 +4,27 @@
 {% block content %}
 <div class="crumb"><a href="{{ url_for('anbieter_liste') }}">Anbieter</a><span>›</span></div>
 <form method="post">
-  <input class="bare title-input" name="firma" value="{{ a.firma if a else '' }}" placeholder="Firmenname" required style="margin-bottom:20px">
+  <h1 class="sr-only">{{ a.firma if a else 'Neuer Anbieter' }}</h1>
+  <input class="bare title-input" name="firma" aria-label="Firmenname" value="{{ a.firma if a else '' }}" placeholder="Firmenname" required style="margin-bottom:20px">
   <div class="grid2">
     <div>
       <div class="card">
         <div class="fields">
-          <div class="field"><label>Ansprechpartner</label><input name="ansprechpartner" value="{{ a.ansprechpartner or '' if a }}"></div>
-          <div class="field"><label>E-Mail</label><input type="email" name="email" value="{{ a.email or '' if a }}"></div>
-          <div class="field"><label>Telefon</label><input name="telefon" value="{{ a.telefon or '' if a }}"></div>
-          <div class="field"><label>Website</label><input name="website" value="{{ a.website or '' if a }}"></div>
+          <div class="field"><label for="a-ansprechpartner">Ansprechpartner</label><input id="a-ansprechpartner" name="ansprechpartner" value="{{ a.ansprechpartner or '' if a }}"></div>
+          <div class="field"><label for="a-email">E-Mail</label><input id="a-email" type="email" name="email" value="{{ a.email or '' if a }}"></div>
+          <div class="field"><label for="a-telefon">Telefon</label><input id="a-telefon" name="telefon" value="{{ a.telefon or '' if a }}"></div>
+          <div class="field"><label for="a-website">Website</label><input id="a-website" name="website" value="{{ a.website or '' if a }}"></div>
         </div>
-        <div class="field"><label>Bereiche (kommagetrennt)</label><input name="bereiche" value="{{ a.bereiche or '' if a }}" placeholder="z. B. Ladeinfrastruktur, Elektro"></div>
-        <div class="field"><label>Adresse</label><textarea name="adresse" rows="3">{{ a.adresse or '' if a }}</textarea></div>
-        <div class="field"><label>Notizen</label><textarea name="notizen" rows="4">{{ a.notizen or '' if a }}</textarea></div>
+        <div class="field"><label for="a-bereiche">Bereiche (kommagetrennt)</label><input id="a-bereiche" name="bereiche" value="{{ a.bereiche or '' if a }}" placeholder="z. B. Ladeinfrastruktur, Elektro"></div>
+        <div class="field"><label for="a-adresse">Adresse</label><textarea id="a-adresse" name="adresse" rows="3">{{ a.adresse or '' if a }}</textarea></div>
+        <div class="field"><label for="a-notizen">Notizen</label><textarea id="a-notizen" name="notizen" rows="4">{{ a.notizen or '' if a }}</textarea></div>
         <div class="row"><button class="btn primary">Speichern</button><span class="spacer"></span>
           {% if a %}<button class="btn ghost danger" name="aktion" value="loeschen" data-confirm="Anbieter inkl. aller Teilnahmen und Angebote löschen?">Löschen</button>{% endif %}</div>
       </div>
     </div>
     {% if a %}
     <div>
-      <h3>Beteiligt an</h3>
+      <h2 class="h3">Beteiligt an</h2>
       <div class="list">
       {% for t in teil %}
         <a class="item" href="{{ url_for('vorgang', vid=t.vorgang_id, tab='anbieter') }}#t{{ t.id }}" style="flex-direction:column;align-items:stretch;gap:6px">

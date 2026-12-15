@@ -10,7 +10,7 @@
   <a class="item" href="{{ url_for('vorlage', vlid=v.id) }}">
     <div style="flex:1;min-width:0"><div style="font-weight:600">{{ v.name }}</div>
       <div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ (v.inhalt or '')|replace('\n',' ')|truncate(140) }}</div></div>
-    <span class="faint" style="font-size:18px">›</span>
+    <span class="faint" style="font-size:18px" aria-hidden="true">›</span>
   </a>
   {% else %}<div class="empty">Keine Vorlagen.</div>{% endfor %}
 </div>
