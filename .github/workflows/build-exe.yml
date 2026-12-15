@@ -5,15 +5,22 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # nötig zum Anlegen des Releases
+  contents: write   # Release anlegen + CHANGELOG zurückschreiben
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
 
       - name: Versionsnummer festlegen
         shell: bash
@@ -21,19 +28,30 @@ jobs:
           echo "VERSION=1.${{ github.run_number }}" >> "$GITHUB_ENV"
           echo "v1.${{ github.run_number }}" > version.txt
 
+      - name: Changelog vorbereiten
+        shell: bash
+        run: python tools/changelog.py "$VERSION" notes-changelog.md
+
       - run: pip install -r requirements.txt pyinstaller
 
       - name: Programm bauen (für den Installer)
-        run: pyinstaller --noconfirm --windowed --name Ausschreibungen --add-data "templates;templates" --add-data "static;static" --add-data "version.txt;." app.py
+        run: pyinstaller --noconfirm --windowed --name Ausschreibungen --icon assets/icon.ico --add-data "templates;templates" --add-data "static;static" --add-data "version.txt;." --add-data "CHANGELOG.md;." app.py
 
       - name: Portable EXE bauen (ohne Installation)
-        run: pyinstaller --noconfirm --onefile --windowed --name Ausschreibungen-portable --add-data "templates;templates" --add-data "static;static" --add-data "version.txt;." app.py
+        run: pyinstaller --noconfirm --onefile --windowed --name Ausschreibungen-portable --icon assets/icon.ico --add-data "templates;templates" --add-data "static;static" --add-data "version.txt;." --add-data "CHANGELOG.md;." app.py
 
       - name: MCP-Brücke bauen (Konsolenprogramm für Claude Desktop)
         shell: bash
         run: |
-          pyinstaller --noconfirm --onefile --console --name Ausschreibungen-MCP mcp_bridge.py
+          pyinstaller --noconfirm --onefile --console --name Ausschreibungen-MCP --icon assets/icon.ico mcp_bridge.py
           cp dist/Ausschreibungen-MCP.exe dist/Ausschreibungen/
+
+      - name: Claude-Desktop-Erweiterung bauen (.mcpb)
+        shell: bash
+        run: |
+          python tools/build_mcpb.py "$VERSION" dist/Ausschreibungen-MCP.exe build/mcpb
+          npx -y @anthropic-ai/mcpb validate build/mcpb/manifest.json
+          npx -y @anthropic-ai/mcpb pack build/mcpb dist/Ausschreibungen.mcpb
 
       - name: Installer bauen (Inno Setup)
         shell: pwsh
@@ -52,7 +70,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v$VERSION"
-          printf 'Automatischer Build vom %s – %s\n\n**Ausschreibungen-Setup.exe** – empfohlen: installiert die App, legt Startmenü-Einträge an und aktualisiert sich selbst.\n**Ausschreibungen-portable.exe** – ohne Installation, Daten liegen im Ordner neben der Datei.\n**Ausschreibungen-MCP.exe** – nur für die portable Version nötig (KI-Zugriff aus Claude Desktop); neben die portable EXE legen. Im Setup bereits enthalten.\n' \
-            "$(date +%d.%m.%Y)" "$(git log -1 --pretty=%s)" > notes.md
-          gh release create "$TAG" dist/Ausschreibungen-Setup.exe dist/Ausschreibungen-portable.exe dist/Ausschreibungen-MCP.exe \
-            --title "Ausschreibungen $TAG" --notes-file notes.md --latest
+          {
+            cat notes-changelog.md
+            printf '\n---\n\n### Downloads\n'
+            printf -- '- **Ausschreibungen-Setup.exe** – empfohlen: installiert die App (Startmenü, Updates per Klick).\n'
+            printf -- '- **Ausschreibungen.mcpb** – KI-Zugriff für Claude Desktop: Datei doppelklicken oder in Claude Desktop unter *Einstellungen → Erweiterungen* hineinziehen. Setzt die installierte App voraus.\n'
+            printf -- '- **Ausschreibungen-portable.exe** – ohne Installation, Daten im Ordner daneben.\n'
+            printf -- '- **Ausschreibungen-MCP.exe** – nur für die portable Version und manuelle MCP-Konfiguration.\n'
+            printf '\nVollständige Historie: [CHANGELOG.md](https://github.com/%s/blob/main/CHANGELOG.md)\n' "$GITHUB_REPOSITORY"
+          } > notes.md
+          gh release create "$TAG" dist/Ausschreibungen-Setup.exe dist/Ausschreibungen.mcpb dist/Ausschreibungen-portable.exe dist/Ausschreibungen-MCP.exe \
+            --target "$GITHUB_SHA" --title "Ausschreibungen $TAG" --notes-file notes.md --latest
+
+      - name: Changelog zurückschreiben
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "CHANGELOG: v$VERSION [skip ci]" || exit 0
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

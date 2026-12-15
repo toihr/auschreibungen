@@ -179,6 +179,7 @@ def einrichten(app, ns):
             vorgang=dict(zeile(v, "id", "titel", "bereich", "prioritaet", "budget", "bedarf", "spezifikation", "notizen",
                                "angebotsfrist", "entscheidung_bis", "created_at", "updated_at"), phase=v["status"]),
             naechster_schritt=A.naechster_schritt(v)["text"], anforderungen=anf, anbieter=anb, bewertung=bew,
+            anforderungspruefung=erfuellung_zusammenfassung(v["id"])["anbieter"],
             erinnerungen=[zeile(e, "id", "datum", "text", "erledigt") for e in A.q("SELECT * FROM erinnerungen WHERE vorgang_id=? ORDER BY datum", (v["id"],))],
             dateien=[zeile(d, "originalname", "kategorie", "hochgeladen_am") for d in A.q("SELECT * FROM dateien WHERE vorgang_id=?", (v["id"],))],
             verlauf=[zeile(l, "zeit", "text") for l in A.q("SELECT * FROM verlauf WHERE vorgang_id=? ORDER BY id DESC LIMIT 15", (v["id"],))],
@@ -423,15 +424,54 @@ def einrichten(app, ns):
                                    abweichung_budget=z["budget_diff"], gueltig_bis=z["o"]["gueltig_bis"], lieferzeit=z["o"]["lieferzeit"],
                                    eingang_am=z["o"]["eingang_am"], bezeichnung=z["o"]["bezeichnung"], notizen=z["o"]["notizen"],
                                    bewertung=z["score"], rang=z["rang"], versionen=len(z["versionen"]),
+                                   anforderungen_prozent=(z["erf"] or {}).get("grad"),
+                                   muss_nicht_erfuellt=(z["erf"] or {}).get("muss_nein"),
                                    pdf=z["o"]["originalname"]) for z in vg["zeilen"]],
                     ausstehend=[dict(firma=t["firma"], status=t["status"], angefragt_am=t["angefragt_am"],
                                      nachfassen_am=t["nachfassen_am"]) for t in vg["ausstehend"]],
                     link=link(vorgang_id) + "?tab=angebote")
 
+    @werkzeug("anforderungen_pruefen", "Anforderungen prüfen", "Hält fest, ob ein Anbieter einzelne Anforderungen erfüllt "
+              "(ja / teilweise / nein; leer = zurücksetzen), z. B. nach Auswertung eines Angebots-PDFs. "
+              "Anforderung per ID (aus vorgang_details) oder exaktem Text. Liefert danach die Zusammenfassung je Anbieter.",
+              dict(vorgang_id=I(), pruefungen={"type": "array", "items": {"type": "object", "properties": {
+                  "anbieter": ANB, "anforderung": {"type": ["integer", "string"]},
+                  "wert": {"type": "string", "enum": ["ja", "teilweise", "nein", ""]}, "notiz": {"type": "string"}},
+                  "required": ["anbieter", "anforderung", "wert"]}}),
+              ["vorgang_id", "pruefungen"], lesend=False, idempotent=True)
+    def anforderungen_pruefen(vorgang_id, pruefungen):
+        v = vorgang(vorgang_id)
+        anf = A.q("SELECT * FROM anforderungen WHERE vorgang_id=?", (v["id"],))
+        for p in pruefungen:
+            ref = p["anforderung"]
+            a = next((x for x in anf if (isinstance(ref, int) or str(ref).isdigit()) and x["id"] == int(ref)), None) or \
+                next((x for x in anf if x["text"].strip().lower() == str(ref).strip().lower()), None)
+            if not a:
+                raise ToolFehler(f"Anforderung „{ref}“ nicht gefunden. Vorhanden: " + "; ".join(f"{x['id']}: {x['text']}" for x in anf))
+            t, _ = teilnahme(v["id"], p["anbieter"], anlegen=False)
+            if p["wert"]:
+                A.x("""INSERT INTO erfuellung(anforderung_id,teilnahme_id,wert,notiz) VALUES(?,?,?,?)
+                       ON CONFLICT(anforderung_id,teilnahme_id) DO UPDATE SET wert=excluded.wert, notiz=excluded.notiz""",
+                    (a["id"], t["id"], p["wert"], p.get("notiz")))
+            else:
+                A.x("DELETE FROM erfuellung WHERE anforderung_id=? AND teilnahme_id=?", (a["id"], t["id"]))
+        A.touch(v["id"])
+        A.log(v["id"], f"Anforderungsprüfung aktualisiert ({len(pruefungen)} Einträge, KI-Assistent)")
+        return erfuellung_zusammenfassung(v["id"])
+
+    def erfuellung_zusammenfassung(vid):
+        e = A.erfuellung(vid)
+        return dict(anbieter=[dict(firma=t["firma"], erfuellungsgrad_prozent=e["summe"][t["id"]]["grad"],
+                                   muss_erfuellt=f"{e['summe'][t['id']]['muss_ok']}/{e['summe'][t['id']]['muss_n']}",
+                                   muss_nicht_erfuellt=e["summe"][t["id"]]["muss_nein"], muss_teilweise=e["summe"][t["id"]]["muss_teil"],
+                                   offen=e["summe"][t["id"]]["offen"],
+                                   details={a["text"]: (e["werte"][(a["id"], t["id"])]["wert"] if (a["id"], t["id"]) in e["werte"] else None)
+                                            for a in e["anf"]}) for t in e["teil"]])
+
     @werkzeug("kriterien_festlegen", "Bewertungskriterien festlegen", "Legt die gewichteten Bewertungskriterien eines Vorgangs fest. "
-              "typ=preis wird automatisch aus den Angeboten berechnet.",
+              "typ=preis wird aus den Angeboten, typ=anforderungen aus der Anforderungsprüfung automatisch berechnet.",
               dict(vorgang_id=I(), kriterien={"type": "array", "items": {"type": "object", "properties": {
-                  "name": {"type": "string"}, "gewicht": {"type": "number"}, "typ": {"type": "string", "enum": ["manuell", "preis"]}},
+                  "name": {"type": "string"}, "gewicht": {"type": "number"}, "typ": {"type": "string", "enum": ["manuell", "preis", "anforderungen"]}},
                   "required": ["name", "gewicht"]}},
                    ersetzen=B("vorhandene Kriterien vorher entfernen (Standard: nein)")),
               ["vorgang_id", "kriterien"], lesend=False)
@@ -456,7 +496,7 @@ def einrichten(app, ns):
             k = krit.get(str(b["kriterium"]).lower())
             if not k:
                 raise ToolFehler(f"Kriterium „{b['kriterium']}“ nicht gefunden. Vorhanden: {', '.join(x['name'] for x in krit.values())}")
-            if k["typ"] == "preis":
+            if k["typ"] in ("preis", "anforderungen"):
                 continue
             t, _ = teilnahme(v["id"], b["anbieter"], anlegen=False)
             A.x("INSERT OR REPLACE INTO bewertungen(kriterium_id,teilnahme_id,punkte) VALUES(?,?,?)",

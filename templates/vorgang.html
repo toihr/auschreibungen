@@ -241,9 +241,9 @@
 <div class="list" style="overflow-x:auto">
 <table class="cmp">
   <thead><tr>
-    <th style="width:28px"></th><th style="min-width:200px">Anbieter</th><th class="right" style="min-width:140px">Netto</th><th class="right">Brutto (19 %)</th>
+    <th style="width:28px"></th><th style="min-width:200px">Anbieter</th><th class="right" style="min-width:140px">Netto</th>
     <th class="right">zum günstigsten</th>{% if vg.budget %}<th class="right">vs. Budget</th>{% endif %}
-    <th>Lieferzeit</th><th>Gültig bis</th>{% if vg.hat_bewertung %}<th class="right">Bewertung</th>{% endif %}<th></th>
+    {% if vg.hat_anforderungen %}<th class="c">Anforderungen</th>{% endif %}<th>Lieferzeit</th><th>Gültig bis</th>{% if vg.hat_bewertung %}<th class="right">Bewertung</th>{% endif %}<th></th>
   </tr></thead>
   <tbody>
   {% for z in vg.zeilen %}
@@ -253,10 +253,13 @@
       <div class="small muted">{{ z.o.bezeichnung or 'Angebot' }} · {{ z.o.eingang_am|datum }}{% if z.versionen|length > 1 %} · {{ z.versionen|length }} Versionen{% endif %}
         {% if not z.aktiv %} · <span class="pill c-{{ z.t.status|slug }}" style="font-size:11px">{{ z.t.status }}</span>{% endif %}</div>
       {% if z.o.notizen %}<div class="small faint">{{ z.o.notizen }}</div>{% endif %}</td>
-    <td class="right nowrap" style="font-weight:650;font-size:15px">{% if z.o.netto %}{{ z.o.netto|eur }}<div class="pbar"><span style="width:{{ z.balken }}%"></span></div>{% else %}<button class="btn small" data-toggle="#ve{{ z.o.id }}" style="color:var(--orange)">Preis fehlt – nachtragen</button>{% endif %}</td>
-    <td class="right nowrap muted">{{ z.brutto|eur }}</td>
+    <td class="right nowrap" style="font-weight:650;font-size:15px">{% if z.o.netto %}{{ z.o.netto|eur }}<div class="small faint" style="font-weight:400">brutto {{ z.brutto|eur }}</div><div class="pbar"><span style="width:{{ z.balken }}%"></span></div>{% else %}<button class="btn small" data-toggle="#ve{{ z.o.id }}" style="color:var(--orange)">Preis fehlt – nachtragen</button>{% endif %}</td>
     <td class="right nowrap">{% if z.guenstigste %}<span class="pill c-vergeben">günstigstes</span>{% elif z.diff is not none %}+{{ z.diff|eur }}<div class="small faint">+{{ '%.1f'|format(z.diff_pct) }} %</div>{% endif %}</td>
     {% if vg.budget %}<td class="right nowrap" style="color:{{ 'var(--red)' if z.budget_diff and z.budget_diff > 0 else 'var(--green)' }}">{% if z.budget_diff == 0 %}±0 €{% elif z.budget_diff is not none %}{{ '+' if z.budget_diff > 0 else '−' }}{{ z.budget_diff|abs|eur }}{% endif %}</td>{% endif %}
+    {% if vg.hat_anforderungen %}<td class="c nowrap">{% if z.erf and z.erf.grad is not none %}<b>{{ z.erf.grad }} %</b>
+      {% if z.erf.ausschluss %}<div class="pill" style="background:var(--red-bg);color:var(--red);font-size:11px;display:table;margin:3px auto 0" title="Nicht erfüllt: {{ z.erf.muss_nein|join(', ') }}">Muss verfehlt</div>
+      {% elif z.erf.offen %}<div class="small faint">{{ z.erf.offen }} offen</div>{% endif %}
+      {% else %}<a class="small" href="?tab=bewertung#anforderungspruefung">prüfen</a>{% endif %}</td>{% endif %}
     <td class="small nowrap">{{ z.o.lieferzeit or '–' }}</td>
     <td class="nowrap">{% if z.o.gueltig_bis %}<span class="frist {{ z.o.gueltig_bis|frist }}">{{ z.o.gueltig_bis|datum }}</span>{% else %}<span class="faint">–</span>{% endif %}</td>
     {% if vg.hat_bewertung %}<td class="right nowrap">{% if z.score is not none %}<b>{{ z.score }}</b>{% if z.rang %}<span class="rank {{ 'win' if z.rang==1 }}">{{ z.rang }}</span>{% endif %}{% else %}<span class="faint">–</span>{% endif %}</td>{% endif %}
@@ -288,6 +291,40 @@
 {% endif %}
 
 {% elif tab == 'bewertung' %}
+{% set SYM = {'ja':'✓','teilweise':'½','nein':'✕','':'·'} %}
+<div class="card" id="anforderungspruefung" style="margin-bottom:24px">
+  <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Anforderungsprüfung</h2><span class="spacer"></span>
+    {% if erf.anf and erf.teil %}<span class="faint small">Klick wechselt: offen → <span class="e-ja erf-key">✓ erfüllt</span> → <span class="e-teilweise erf-key">½ teilweise</span> → <span class="e-nein erf-key">✕ nicht erfüllt</span></span>{% endif %}</div>
+  {% if not erf.anf %}
+    <div class="empty" style="padding:14px">Noch keine Anforderungen. <a href="?tab=uebersicht#anforderungen">Unter „Überblick“ anlegen →</a></div>
+  {% elif not erf.teil %}
+    <div class="empty" style="padding:14px">Noch keine angefragten Anbieter.</div>
+  {% else %}
+  <div style="overflow-x:auto">
+  <table class="erf">
+    <thead><tr><th>Anforderung</th>{% for t in erf.teil %}<th class="c">{{ t.firma }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for a in erf.anf %}
+      {% if loop.first or a.prio != erf.anf[loop.index0-1].prio %}<tr class="grp"><td colspan="{{ erf.teil|length + 1 }}">{{ a.prio }}-Anforderungen</td></tr>{% endif %}
+      <tr><td><span class="pm pm-{{ a.prio }}" style="display:inline-block;vertical-align:-3px;margin-right:8px"></span>{{ a.text }}</td>
+      {% for t in erf.teil %}{% set w = erf.werte.get((a.id, t.id)) %}{% set wv = w.wert if w else '' %}
+        <td class="c"><button type="button" class="erf-btn e-{{ wv or 'offen' }}" data-a="{{ a.id }}" data-t="{{ t.id }}" data-w="{{ wv }}"
+          title="{{ t.firma }}: {{ {'ja':'erfüllt','teilweise':'teilweise erfüllt','nein':'nicht erfüllt','':'noch nicht geprüft'}[wv] }}">{{ SYM[wv] }}</button></td>
+      {% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td>Erfüllungsgrad <span class="faint small" style="font-weight:400">(gewichtet Muss 3 · Soll 2 · Kann 1)</span></td>
+      {% for t in erf.teil %}{% set su = erf.summe[t.id] %}
+      <td class="c" id="es{{ t.id }}"><b>{{ su.grad ~ ' %' if su.grad is not none else '–' }}</b>
+        <div class="small muted">Muss {{ su.muss_ok }}/{{ su.muss_n }}</div>
+        {% if su.ausschluss %}<div class="pill" style="background:var(--red-bg);color:var(--red);margin-top:4px">Muss verfehlt</div>
+        {% elif su.offen %}<div class="small faint">{{ su.offen }} offen</div>{% endif %}</td>
+      {% endfor %}</tr></tfoot>
+  </table>
+  </div>
+  {% endif %}
+</div>
+
 <div class="grid2" style="grid-template-columns:minmax(0,1fr) 380px">
   <div>
     {% if not ausw.krit %}
@@ -308,7 +345,7 @@
           <td class="muted">{{ (100*k.gewicht/ausw.summe_gew)|round|int }} %</td>
           {% for t in ausw.teil %}{% set w = ausw.zellen[(k.id, t.id)] %}
           <td class="{{ 'win' if ausw.rang.get(t.id)==1 }}">
-            {% if k.typ=='preis' %}<span class="auto">{{ w if w is not none else '–' }}</span>
+            {% if k.typ in ('preis','anforderungen') %}<span class="auto" title="automatisch berechnet">{{ w if w is not none else '–' }}</span>
             {% else %}<input name="p_{{ k.id }}_{{ t.id }}" value="{{ ('%g'|format(w)) if w is not none else '' }}" inputmode="decimal" placeholder="–">{% endif %}
           </td>{% endfor %}
         </tr>
@@ -319,6 +356,7 @@
         <td class="{{ 'win' if ausw.rang.get(t.id)==1 }}">
           {{ gs.score if gs.score is not none else '–' }}{% if ausw.rang.get(t.id) %}<span class="rank">{{ ausw.rang[t.id] }}</span>{% endif %}
           {% if gs.score is not none %}<div class="bar"><span style="width:{{ gs.score*10 }}%"></span></div>{% endif %}
+          {% if ausw.erf.get(t.id, {}).get('ausschluss') %}<div class="pill" style="background:var(--red-bg);color:var(--red);margin-top:4px;font-size:11px">Muss verfehlt</div>{% endif %}
           {% if not gs.vollst %}<div class="small faint" style="font-weight:400">unvollständig</div>{% endif %}
         </td>{% endfor %}</tr></tfoot>
     </table>
@@ -335,7 +373,7 @@
     <form class="anf" method="post" action="{{ url_for('kriterium_speichern', kid=k.id) }}">
       <input name="name" value="{{ k.name }}" data-autosubmit style="border:none;background:transparent;padding:6px 4px">
       <input name="gewicht" value="{{ '%g'|format(k.gewicht) }}" data-autosubmit style="width:46px;text-align:center;border:none;background:#fff;padding:4px" title="Gewicht">
-      <select name="typ" data-autosubmit style="width:92px"><option value="manuell" {{ 'selected' if k.typ=='manuell' }}>manuell</option><option value="preis" {{ 'selected' if k.typ=='preis' }}>Preis auto</option></select>
+      <select name="typ" data-autosubmit style="width:92px"><option value="manuell" {{ 'selected' if k.typ=='manuell' }}>manuell</option><option value="preis" {{ 'selected' if k.typ=='preis' }}>Preis auto</option><option value="anforderungen" {{ 'selected' if k.typ=='anforderungen' }}>Anford. auto</option></select>
       <button class="btn ghost icon small x" name="aktion" value="loeschen">✕</button>
     </form>
     {% endfor %}
@@ -349,7 +387,7 @@
       <button class="btn small" name="vorschlag" value="1">Vorschlag: Preis 40 · Anforderungen 30 · Service 15 · Referenzen 15</button>
     </form>
     {% endif %}
-    <p class="faint small" style="margin-top:12px">Gewichte sind relativ und werden auf 100 % umgerechnet.</p>
+    <p class="faint small" style="margin-top:12px">Gewichte sind relativ und werden auf 100 % umgerechnet. „Preis auto“ und „Anford. auto“ werden aus den Angeboten bzw. der Anforderungsprüfung berechnet.</p>
   </div>
 </div>
 

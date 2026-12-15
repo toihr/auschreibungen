@@ -48,6 +48,7 @@
   <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:8px">
     <div>
       <h3>Claude Desktop</h3>
+      <p class="muted small" style="margin-bottom:10px"><b>Am einfachsten:</b> <a href="https://github.com/{{ repo }}/releases/latest/download/Ausschreibungen.mcpb">Ausschreibungen.mcpb herunterladen</a> und doppelklicken – Claude Desktop installiert die Erweiterung. Alternativ:</p>
       {% if desktop_eingetragen %}<p><span class="pill c-vergeben"><span class="dot"></span>Eingetragen</span></p>{% endif %}
       <form method="post" action="{{ url_for('mcp_claude_desktop') }}" style="margin-bottom:10px">
         <button class="btn primary" data-confirm="Den Eintrag „ausschreibungen“ in die Claude-Desktop-Konfiguration schreiben? (Eine Sicherung .bak wird angelegt.)">{{ 'Erneut eintragen' if desktop_eingetragen else 'In Claude Desktop eintragen' }}</button>
@@ -79,6 +80,21 @@
     </div>
   </details>
 </div>
+
+{% if changelog %}
+<div class="card" style="margin-top:16px">
+  <h2>Was ist neu</h2>
+  {% for abschnitt in changelog %}
+  <details {{ 'open' if loop.first }} style="padding:8px 0;border-top:{{ '0' if loop.first else '1px solid var(--sep2)' }}">
+    <summary style="font-weight:650;font-size:14.5px">{{ abschnitt.titel }}{% if abschnitt.titel.startswith(VERSION ~ ' ') %} <span class="pill c-vergeben" style="margin-left:6px">installiert</span>{% endif %}</summary>
+    <ul style="margin:8px 0 0;padding-left:20px;font-size:13.5px;line-height:1.6">
+      {% for art, z in abschnitt.zeilen %}{% if art == 'h' %}</ul><h3 style="margin:10px 0 2px">{{ z }}</h3><ul style="margin:0;padding-left:20px;font-size:13.5px;line-height:1.6">{% else %}<li>{{ z }}</li>{% endif %}{% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+  <a class="small" href="https://github.com/{{ repo }}/blob/main/CHANGELOG.md" target="_blank">Vollständiger Changelog →</a>
+</div>
+{% endif %}
 
 <div class="card flat" style="margin-top:16px">
   <div class="row"><div style="flex:1"><b>App beenden</b><div class="muted small">Die App läuft im Hintergrund, auch wenn das Browserfenster geschlossen ist. Hier beendest du sie vollständig.</div></div>

@@ -4,11 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}Ausschreibungen{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
 </head>
 <body>
 <div class="app">
   <aside class="side">
-    <a class="brand" href="{{ url_for('dashboard') }}"><span class="logo">◆</span>Ausschreibungen</a>
+    <a class="brand" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='favicon.png') }}" alt="" style="width:26px;height:26px">Ausschreibungen</a>
     <form method="get" action="{{ url_for('dashboard') }}"><input type="search" name="q" placeholder="Suchen"></form>
     {% set ep = request.endpoint %}
     <a class="nav {{ 'on' if ep=='dashboard' }}" href="{{ url_for('dashboard') }}"><span class="ic">◉</span>Übersicht</a>

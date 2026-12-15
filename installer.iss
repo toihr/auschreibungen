@@ -22,6 +22,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#MyAppExe}
+SetupIconFile=assets\icon.ico
 UninstallDisplayName={#MyAppName}
 CloseApplications=force
 ShowLanguageDialog=no
@@ -45,6 +46,10 @@ Name: "{code:GetDataDir}\dateien"; Flags: uninsneveruninstall
 
 [INI]
 Filename: "{app}\ausschreibungen.ini"; Section: "pfade"; Key: "daten"; String: "{code:GetDataDir}"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Ausschreibungen"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Ausschreibungen"; ValueType: string; ValueName: "DataDir"; ValueData: "{code:GetDataDir}"
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"

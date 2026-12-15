@@ -29,20 +29,34 @@ def senden(body):
         return e.read()
 
 
+def app_exe_finden():
+    """Sucht die App: neben der Brücke, über die Registry (Installer) oder am Standard-Installationsort."""
+    kandidaten = [os.environ.get("AUSSCHREIBUNG_APP_EXE", "")]
+    kandidaten += [os.path.join(BASE, n) for n in ("Ausschreibungen.exe", "Ausschreibungen-portable.exe")]
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Ausschreibungen") as k:
+                kandidaten.append(os.path.join(winreg.QueryValueEx(k, "InstallDir")[0], "Ausschreibungen.exe"))
+        except OSError:
+            pass
+        kandidaten.append(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ausschreibungen", "Ausschreibungen.exe"))
+    return next((k for k in kandidaten if k and os.path.isfile(k)), None)
+
+
 def app_starten():
     env = dict(os.environ, AUSSCHREIBUNG_NO_BROWSER="1")
-    exe = next((os.path.join(BASE, n) for n in ("Ausschreibungen.exe", "Ausschreibungen-portable.exe")
-                if os.path.exists(os.path.join(BASE, n))), None)
+    exe = app_exe_finden()
     if os.name == "nt" and exe:
         cmd, extra = [exe], dict(creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | NEW_PROCESS_GROUP
     elif os.path.exists(os.path.join(BASE, "app.py")):
         py = sys.executable if not FROZEN else "python"
         cmd, extra = [py, os.path.join(BASE, "app.py")], (dict(start_new_session=True) if os.name != "nt" else {})
     else:
-        log("App nicht gefunden in", BASE)
+        log("App nicht gefunden – bitte Ausschreibungen installieren bzw. starten.")
         return False
     log("App läuft nicht – starte", cmd[0])
-    subprocess.Popen(cmd, env=env, cwd=BASE, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    subprocess.Popen(cmd, env=env, cwd=os.path.dirname(cmd[-1]), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, close_fds=True, **extra)
     for _ in range(60):
         time.sleep(0.5)

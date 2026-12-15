@@ -58,13 +58,19 @@ Claude/ChatGPT geben – heraus kommt eine importfertige CSV.
 Die App bringt einen MCP-Server mit, über den Claude & Co. Vorgänge, Anbieter, Angebote, Bewertungen
 und Fristen lesen und bearbeiten können (Löschen ist nicht möglich). Alles bleibt lokal.
 
-- **Claude Desktop:** *Info → KI-Zugriff → In Claude Desktop eintragen*, dann Claude Desktop neu starten.
-  Verbunden wird über `Ausschreibungen-MCP.exe` (stdio); die App wird bei Bedarf automatisch gestartet.
+- **Claude Desktop (empfohlen):** `Ausschreibungen.mcpb` aus dem neuesten Release herunterladen und doppelklicken
+  (oder in Claude Desktop unter *Einstellungen → Erweiterungen* hineinziehen). Setzt die installierte App voraus;
+  sie wird bei Bedarf automatisch im Hintergrund gestartet.
+- **Claude Desktop (alternativ):** *Info → KI-Zugriff → In Claude Desktop eintragen*, dann Claude Desktop neu starten.
 - **Claude Code / VS Code / Cursor:** HTTP-Endpunkt `http://127.0.0.1:5077/mcp`, z. B.
   `claude mcp add --transport http ausschreibungen http://127.0.0.1:5077/mcp`
 
 Beispiele: „Was steht diese Woche an?“, „Leg einen Vorgang für 10 Wallboxen an und nimm alle Anbieter
 aus dem Bereich Ladeinfrastruktur auf“, „Trag das Angebot aus dieser PDF ein“, „Schreib mir die Nachfass-Mails“.
+
+## Changelog
+Siehe [CHANGELOG.md](CHANGELOG.md). Neue Einträge unter „Unveröffentlicht“ werden beim Build automatisch
+zur neuen Version und erscheinen als Release-Notiz.
 
 ## Lizenz
 MIT – siehe [LICENSE](LICENSE). Frei nutzbar, veränderbar und weitergebbar.

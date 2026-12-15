@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS vorlagen(
 CREATE TABLE IF NOT EXISTS erinnerungen(
   id INTEGER PRIMARY KEY, vorgang_id INTEGER REFERENCES vorgaenge(id) ON DELETE CASCADE,
   datum TEXT NOT NULL, text TEXT NOT NULL, erledigt INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS erfuellung(
+  anforderung_id INTEGER NOT NULL REFERENCES anforderungen(id) ON DELETE CASCADE,
+  teilnahme_id INTEGER NOT NULL REFERENCES teilnahmen(id) ON DELETE CASCADE,
+  wert TEXT NOT NULL, notiz TEXT, PRIMARY KEY(anforderung_id, teilnahme_id));
 CREATE TABLE IF NOT EXISTS verlauf(
   id INTEGER PRIMARY KEY, vorgang_id INTEGER NOT NULL REFERENCES vorgaenge(id) ON DELETE CASCADE,
   zeit TEXT, text TEXT);
@@ -398,6 +402,10 @@ def naechster_schritt(v):
     if not mit_angebot:
         frist = f" · Frist {fmt_datum(v['angebotsfrist'])}" if v["angebotsfrist"] else ""
         return dict(art="warten", text=f"Warten auf {len(offen)} Angebot{'e' if len(offen) != 1 else ''}{frist}", url=url("anbieter"))
+    erf = erfuellung(vid)
+    if erf["anf"] and any(erf["summe"][t["id"]]["offen"] for t in erf["teil"] if t["status"] in ("Angebot erhalten", "Beauftragt")):
+        n = sum(1 for t in erf["teil"] if t["status"] in ("Angebot erhalten", "Beauftragt") and erf["summe"][t["id"]]["offen"])
+        return dict(art="todo", text=f"Anforderungen prüfen ({n} Angebot{'e' if n != 1 else ''})", url=url("bewertung", "#anforderungspruefung"))
     if not q("SELECT 1 FROM kriterien WHERE vorgang_id=? LIMIT 1", (vid,), one=True):
         return dict(art="todo", text="Bewertungskriterien festlegen", url=url("bewertung"))
     ausw = auswertung(vid)
@@ -511,8 +519,9 @@ def vorgang(vid):
     dokumente = q("SELECT id,name FROM vorlagen WHERE typ='Dokument' ORDER BY name")
     ausw = auswertung(vid)
     vergleich = angebotsvergleich(vid, request.args.get("alle") == "1") if tab == "angebote" else None
+    erf = erfuellung(vid) if tab == "bewertung" else None
     n_angebote = len(angebote)   # Anbieter mit mindestens einem Angebot
-    return render_template("vorgang.html", v=v, tab=tab, vergleich=vergleich, n_angebote=n_angebote, schritt=naechster_schritt(v), phase=phase_index(v["status"]), anf=anf, teil=teil, angebote=angebote,
+    return render_template("vorgang.html", v=v, tab=tab, vergleich=vergleich, erf=erf, n_angebote=n_angebote, schritt=naechster_schritt(v), phase=phase_index(v["status"]), anf=anf, teil=teil, angebote=angebote,
                            verfuegbar=verfuegbar, dateien=dateien, erinnerungen=erinnerungen, verlauf=verlauf,
                            anschreiben=anschreiben, dokumente=dokumente, ausw=ausw, bereiche=bereiche())
 
@@ -726,7 +735,10 @@ def angebotsvergleich(vid, alle_versionen=False):
         z["balken"] = (n / maxp * 100) if (n and maxp) else 0
         z["guenstigste"] = bool(n and n == minp and z["aktiv"])
     zeilen.sort(key=lambda z: (not z["aktiv"], z["o"]["netto"] is None, z["o"]["netto"] or 0))
-    return dict(zeilen=zeilen, ausstehend=ausstehend, minp=minp, maxp=maxp, n=len(zeilen),
+    erf = erfuellung(vid)
+    for z in zeilen:
+        z["erf"] = erf["summe"].get(z["t"]["id"])
+    return dict(zeilen=zeilen, ausstehend=ausstehend, minp=minp, maxp=maxp, n=len(zeilen), hat_anforderungen=bool(erf["anf"]),
                 schnitt=(sum(preise) / len(preise)) if preise else None, budget=v["budget"], alle=alle_versionen,
                 hat_bewertung=bool(ausw["krit"]))
 
@@ -745,9 +757,48 @@ def letzter_preis(tid):
     return r["netto"] if r else None
 
 
+ERFUELLUNG_WERTE = {"ja": 1.0, "teilweise": 0.5, "nein": 0.0}
+PRIO_GEWICHT = {"Muss": 3, "Soll": 2, "Kann": 1}
+
+
+def erfuellung(vid):
+    """Anforderungserfüllung je Anbieter: Matrix + Zusammenfassung (Muss-Verstöße, Erfüllungsgrad)."""
+    anf = q("SELECT * FROM anforderungen WHERE vorgang_id=? ORDER BY CASE prio WHEN 'Muss' THEN 0 WHEN 'Soll' THEN 1 ELSE 2 END, pos, id", (vid,))
+    teil = q("""SELECT t.*, a.firma FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id
+                WHERE t.vorgang_id=? AND t.status NOT IN ('Abgesagt','Vorgemerkt') ORDER BY a.firma""", (vid,))
+    werte = {(r["anforderung_id"], r["teilnahme_id"]): r for r in
+             q("SELECT e.* FROM erfuellung e JOIN anforderungen a ON a.id=e.anforderung_id WHERE a.vorgang_id=?", (vid,))}
+    summe = {}
+    for t in teil:
+        s = dict(offen=0, muss_n=0, muss_ok=0, muss_nein=[], muss_teil=[], soll_n=0, soll_ok=0, kann_n=0, kann_ok=0)
+        punkte = gew = 0.0
+        for a in anf:
+            w = werte.get((a["id"], t["id"]))
+            key = a["prio"].lower()
+            s[key + "_n"] += 1
+            if not w:
+                s["offen"] += 1
+                continue
+            if w["wert"] == "ja":
+                s[key + "_ok"] += 1
+            if a["prio"] == "Muss" and w["wert"] == "nein":
+                s["muss_nein"].append(a["text"])
+            if a["prio"] == "Muss" and w["wert"] == "teilweise":
+                s["muss_teil"].append(a["text"])
+            g = PRIO_GEWICHT.get(a["prio"], 1)
+            punkte += g * ERFUELLUNG_WERTE.get(w["wert"], 0)
+            gew += g
+        s["grad"] = round(100 * punkte / gew) if gew else None
+        s["vollst"] = s["offen"] == 0 and bool(anf)
+        s["ausschluss"] = bool(s["muss_nein"])
+        summe[t["id"]] = s
+    return dict(anf=anf, teil=teil, werte=werte, summe=summe)
+
+
 def auswertung(vid):
     teil = q("""SELECT t.*, a.firma FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id
                 WHERE t.vorgang_id=? AND t.status NOT IN ('Abgesagt','Vorgemerkt') ORDER BY a.firma""", (vid,))
+    erf = erfuellung(vid)["summe"]
     krit = q("SELECT * FROM kriterien WHERE vorgang_id=? ORDER BY pos, id", (vid,))
     preise = {t["id"]: letzter_preis(t["id"]) for t in teil}
     gueltig = [p for p in preise.values() if p]
@@ -763,6 +814,9 @@ def auswertung(vid):
             if k["typ"] == "preis":
                 p = preise.get(t["id"])
                 wert = round(10 * minp / p, 1) if (p and minp) else None
+            elif k["typ"] == "anforderungen":
+                g = erf.get(t["id"], {}).get("grad")
+                wert = round(g / 10, 1) if g is not None else None
             else:
                 wert = pts.get((k["id"], t["id"]))
             zellen[(k["id"], t["id"])] = wert
@@ -775,14 +829,14 @@ def auswertung(vid):
     rang = sorted([t["id"] for t in teil if gesamt[t["id"]]["score"] is not None],
                   key=lambda i: -gesamt[i]["score"])
     return dict(teil=teil, krit=krit, preise=preise, minp=minp, zellen=zellen, gesamt=gesamt,
-                rang={tid: i + 1 for i, tid in enumerate(rang)}, summe_gew=summe_gew)
+                rang={tid: i + 1 for i, tid in enumerate(rang)}, summe_gew=summe_gew, erf=erf)
 
 
 @app.post("/vorgang/<int:vid>/kriterium")
 def kriterium_neu(vid):
     vorgang_or_404(vid)
     if request.form.get("vorschlag"):
-        for name, gew, typ in [("Preis", 40, "preis"), ("Erfüllung der Anforderungen", 30, "manuell"),
+        for name, gew, typ in [("Preis", 40, "preis"), ("Erfüllung der Anforderungen", 30, "anforderungen"),
                                ("Service / Wartung", 15, "manuell"), ("Referenzen / Erfahrung", 15, "manuell")]:
             x("INSERT INTO kriterien(vorgang_id,name,gewicht,typ) VALUES(?,?,?,?)", (vid, name, gew, typ))
     elif f("name"):
@@ -800,6 +854,28 @@ def kriterium_speichern(kid):
         x("UPDATE kriterien SET name=?, gewicht=?, typ=? WHERE id=?",
           (f("name", k["name"]), zahl("gewicht") if zahl("gewicht") is not None else k["gewicht"], f("typ", k["typ"]), kid))
     return fertig(url_for("vorgang", vid=k["vorgang_id"], tab="bewertung"))
+
+
+@app.post("/erfuellung")
+def erfuellung_setzen():
+    d = request.get_json(silent=True) or request.form
+    aid, tid, wert = int(d.get("anforderung_id")), int(d.get("teilnahme_id")), d.get("wert") or ""
+    a = q("SELECT * FROM anforderungen WHERE id=?", (aid,), one=True) or abort(404)
+    t = q("SELECT * FROM teilnahmen WHERE id=? AND vorgang_id=?", (tid, a["vorgang_id"]), one=True) or abort(404)
+    if wert in ERFUELLUNG_WERTE:
+        x("""INSERT INTO erfuellung(anforderung_id,teilnahme_id,wert,notiz) VALUES(?,?,?,?)
+             ON CONFLICT(anforderung_id,teilnahme_id) DO UPDATE SET wert=excluded.wert,
+             notiz=COALESCE(excluded.notiz, erfuellung.notiz)""", (aid, tid, wert, d.get("notiz")))
+    elif wert == "":
+        x("DELETE FROM erfuellung WHERE anforderung_id=? AND teilnahme_id=?", (aid, tid))
+    else:
+        abort(400)
+    touch(a["vorgang_id"])
+    s_ = erfuellung(a["vorgang_id"])["summe"].get(tid, {})
+    if request.is_json:
+        return jsonify(ok=True, summe=dict(grad=s_.get("grad"), ausschluss=s_.get("ausschluss"), offen=s_.get("offen"),
+                                           muss_ok=s_.get("muss_ok"), muss_n=s_.get("muss_n")))
+    return redirect(url_for("vorgang", vid=a["vorgang_id"], tab="bewertung"))
 
 
 @app.post("/vorgang/<int:vid>/bewertung")
@@ -946,7 +1022,7 @@ def dokument(vid, vlid):
 @app.route("/vorgang/<int:vid>/vergleich")
 def vergleich_druck(vid):
     v = vorgang_or_404(vid)
-    return render_template("vergleich_druck.html", v=v, ausw=auswertung(vid), vergleich=angebotsvergleich(vid))
+    return render_template("vergleich_druck.html", v=v, ausw=auswertung(vid), vergleich=angebotsvergleich(vid), erf=erfuellung(vid))
 
 
 @app.route("/vorlagen")
@@ -1351,13 +1427,42 @@ def update_pruefen():
         UPDATE["laeuft"] = False
 
 
+def changelog_abschnitte(n=4):
+    """Liest die letzten Versionen aus der mitgelieferten CHANGELOG.md."""
+    from markupsafe import Markup, escape
+    try:
+        with open(os.path.join(RES, "CHANGELOG.md"), encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return []
+    out = []
+    for teil in re.split(r"^## ", text, flags=re.M)[1:]:
+        kopf, _, rumpf = teil.partition("\n")
+        if kopf.strip().startswith("Unveröffentlicht") and not rumpf.strip():
+            continue
+        zeilen = []
+        for z in rumpf.strip().splitlines():
+            z = z.strip()
+            if not z:
+                continue
+            html = escape(z.lstrip("-# ").strip())
+            html = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", str(html))
+            html = re.sub(r"`(.+?)`", r"<code>\1</code>", html)
+            html = re.sub(r"(?<![\w*])\*(.+?)\*(?!\w)", r"<i>\1</i>", html)
+            zeilen.append(("h" if z.startswith("###") else "li", Markup(html)))
+        out.append(dict(titel=kopf.strip(), zeilen=zeilen))
+        if len(out) >= n:
+            break
+    return out
+
+
 @app.route("/info")
 def info():
     desktop_cfg = {"mcpServers": {"ausschreibungen": mcp_bruecke()}}
     return render_template("info.html", data=DATA, installiert=INSTALLIERT, frozen=getattr(sys, "frozen", False),
                            repo=REPO, windows=os.name == "nt", port=PORT, werkzeuge=MCP_WERKZEUGE,
                            desktop_json=json.dumps(desktop_cfg, indent=2, ensure_ascii=False),
-                           desktop_eingetragen=claude_desktop_status())
+                           desktop_eingetragen=claude_desktop_status(), changelog=changelog_abschnitte())
 
 
 @app.post("/update/pruefen")

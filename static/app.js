@@ -99,3 +99,23 @@ document.addEventListener('click', e => {
   ta.value = ta.value.slice(0, s) + t + ta.value.slice(ta.selectionEnd);
   ta.focus(); ta.selectionStart = ta.selectionEnd = s + t.length;
 });
+
+// ---------- Anforderungsprüfung: Klick wechselt den Wert ----------
+const ERF = ['', 'ja', 'teilweise', 'nein'];
+const ERF_SYM = { '': '·', ja: '✓', teilweise: '½', nein: '✕' };
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.erf-btn'); if (!b) return;
+  const neu = ERF[(ERF.indexOf(b.dataset.w) + 1) % ERF.length];
+  const alt = b.dataset.w;
+  b.dataset.w = neu; b.className = 'erf-btn e-' + (neu || 'offen'); b.textContent = ERF_SYM[neu];
+  try {
+    const r = await fetch('/erfuellung', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ anforderung_id: +b.dataset.a, teilnahme_id: +b.dataset.t, wert: neu }) });
+    if (!r.ok) throw 0;
+    const s = (await r.json()).summe, cell = document.getElementById('es' + b.dataset.t);
+    if (cell) cell.innerHTML = `<b>${s.grad == null ? '–' : s.grad + ' %'}</b><div class="small muted">Muss ${s.muss_ok}/${s.muss_n}</div>` +
+      (s.ausschluss ? '<div class="pill" style="background:var(--red-bg);color:var(--red);margin-top:4px">Muss verfehlt</div>'
+                    : (s.offen ? `<div class="small faint">${s.offen} offen</div>` : ''));
+    toast();
+  } catch { b.dataset.w = alt; b.className = 'erf-btn e-' + (alt || 'offen'); b.textContent = ERF_SYM[alt]; toast('Speichern fehlgeschlagen', true); }
+});
