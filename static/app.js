@@ -61,6 +61,12 @@ document.addEventListener('click', e => {
     if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.querySelector('input')?.focus(); }
   }
 });
+// Ganze Anbieterzeile aufklappen (außer bei Klick auf Bedienelemente)
+document.addEventListener('click', e => {
+  const row = e.target.closest('.rowclick');
+  if (!row || e.target.closest('a,button,select,input,summary,details,form,label')) return;
+  const p = $(row.dataset.row); setOpen(p, p.hidden);
+});
 // Anker #t123 -> Details dieses Anbieters öffnen
 if (location.hash.startsWith('#t')) {
   const d = $('#d' + location.hash.slice(2)); if (d) setOpen(d, true);

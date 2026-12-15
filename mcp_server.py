@@ -391,6 +391,43 @@ def einrichten(app, ns):
         A.touch(v["id"])
         return dict(angebot_id=oid, firma=a["firma"], hinweis="PDF kann in der Weboberfläche angehängt werden.", link=link(v["id"]) + "?tab=anbieter")
 
+    @werkzeug("angebot_aktualisieren", "Angebot korrigieren", "Ändert ein vorhandenes Angebot (z. B. vergessenen Preis nachtragen). "
+              "angebot_id aus vorgang_details oder angebotsvergleich. Nur übergebene Felder werden geändert.",
+              dict(angebot_id=I(), netto=N("EUR netto"), bezeichnung=S(), eingang_am=DATUM(), gueltig_bis=DATUM(),
+                   lieferzeit=S(), notizen=S()), ["angebot_id"], lesend=False, idempotent=True)
+    def angebot_aktualisieren(angebot_id, **felder):
+        o = A.q("""SELECT o.*, t.vorgang_id, a.firma FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id
+                   JOIN anbieter a ON a.id=t.anbieter_id WHERE o.id=?""", (angebot_id,), one=True)
+        if not o:
+            raise ToolFehler(f"Angebot {angebot_id} nicht gefunden.")
+        werte = {k: v for k, v in felder.items() if v is not None}
+        for k in ("eingang_am", "gueltig_bis"):
+            if k in werte:
+                werte[k] = datum_ok(werte[k], k)
+        if werte:
+            A.x(f"UPDATE angebote SET {', '.join(k + '=?' for k in werte)} WHERE id=?", list(werte.values()) + [o["id"]])
+            A.log(o["vorgang_id"], f"Angebot von {o['firma']} geändert (KI-Assistent)")
+            A.touch(o["vorgang_id"])
+        return dict(angebot_id=o["id"], firma=o["firma"], geaendert=list(werte))
+
+    @werkzeug("angebotsvergleich", "Angebotsvergleich", "Alle aktuellen Angebote eines Vorgangs nebeneinander, sortiert nach Preis: "
+              "netto/brutto, Abstand zum günstigsten, Abweichung vom Budget, Gültigkeit, Lieferzeit, Bewertung; dazu noch ausstehende Anbieter.",
+              dict(vorgang_id=I()), ["vorgang_id"])
+    def angebotsvergleich_(vorgang_id):
+        vorgang(vorgang_id)
+        vg = A.angebotsvergleich(vorgang_id)
+        return dict(guenstigstes_netto=vg["minp"], teuerstes_netto=vg["maxp"], durchschnitt_netto=vg["schnitt"], budget_netto=vg["budget"],
+                    angebote=[dict(angebot_id=z["o"]["id"], firma=z["t"]["firma"], status=z["t"]["status"], netto=z["o"]["netto"],
+                                   brutto_19=z["brutto"], abstand_zum_guenstigsten=z["diff"],
+                                   abstand_prozent=round(z["diff_pct"], 1) if z["diff_pct"] is not None else None,
+                                   abweichung_budget=z["budget_diff"], gueltig_bis=z["o"]["gueltig_bis"], lieferzeit=z["o"]["lieferzeit"],
+                                   eingang_am=z["o"]["eingang_am"], bezeichnung=z["o"]["bezeichnung"], notizen=z["o"]["notizen"],
+                                   bewertung=z["score"], rang=z["rang"], versionen=len(z["versionen"]),
+                                   pdf=z["o"]["originalname"]) for z in vg["zeilen"]],
+                    ausstehend=[dict(firma=t["firma"], status=t["status"], angefragt_am=t["angefragt_am"],
+                                     nachfassen_am=t["nachfassen_am"]) for t in vg["ausstehend"]],
+                    link=link(vorgang_id) + "?tab=angebote")
+
     @werkzeug("kriterien_festlegen", "Bewertungskriterien festlegen", "Legt die gewichteten Bewertungskriterien eines Vorgangs fest. "
               "typ=preis wird automatisch aus den Angeboten berechnet.",
               dict(vorgang_id=I(), kriterien={"type": "array", "items": {"type": "object", "properties": {

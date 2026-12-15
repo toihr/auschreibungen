@@ -1,6 +1,25 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
 {% block title %}{{ v.titel }}{% endblock %}
+{% macro angebot_form(o, action, id, label, zurueck) -%}
+<form class="sheet" hidden id="{{ id }}" method="post" enctype="multipart/form-data" action="{{ action }}">
+  <input type="hidden" name="zurueck" value="{{ zurueck }}">
+  <div class="fields" style="grid-template-columns:repeat(5,minmax(110px,1fr))">
+    <div class="field"><label>Betrag netto €</label><input name="netto" inputmode="decimal" placeholder="0,00" value="{{ o.netto|zahl_de if o else '' }}"></div>
+    <div class="field"><label>Bezeichnung / Nr.</label><input name="bezeichnung" value="{{ o.bezeichnung or '' if o }}"></div>
+    <div class="field"><label>Eingang</label><input type="date" name="eingang_am" value="{{ o.eingang_am if o else heute }}"></div>
+    <div class="field"><label>Gültig bis</label><input type="date" name="gueltig_bis" value="{{ o.gueltig_bis or '' if o }}"></div>
+    <div class="field"><label>Lieferzeit</label><input name="lieferzeit" value="{{ o.lieferzeit or '' if o }}"></div>
+  </div>
+  <div class="inline-form">
+    <div class="field" style="flex:1"><label>Notiz</label><input name="notizen" value="{{ o.notizen or '' if o }}"></div>
+    <div class="field" style="flex:1"><label>{{ ('PDF ersetzen' if o.datei_id else 'PDF anhängen') if o else 'Angebots-PDF' }}</label><input type="file" name="datei"></div>
+    <button class="btn primary">{{ label }}</button>
+    {% if o %}<button type="button" class="btn ghost" data-toggle="#{{ id }}">Abbrechen</button>{% endif %}
+  </div>
+</form>
+{%- endmacro %}
+
 {% block content %}
 <form id="vform" method="post" action="{{ url_for('vorgang_speichern', vid=v.id) }}" data-autosave></form>
 
@@ -43,6 +62,7 @@
 <nav class="seg">
   <a href="?tab=uebersicht" class="{{ 'on' if tab=='uebersicht' }}">Überblick</a>
   <a href="?tab=anbieter" class="{{ 'on' if tab=='anbieter' }}">Anbieter<span class="n">{{ teil|length }}</span></a>
+  <a href="?tab=angebote" class="{{ 'on' if tab=='angebote' }}">Angebote<span class="n">{{ n_angebote }}</span></a>
   <a href="?tab=bewertung" class="{{ 'on' if tab=='bewertung' }}">Bewertung</a>
   <a href="?tab=dateien" class="{{ 'on' if tab=='dateien' }}">Dateien<span class="n">{{ dateien|length }}</span></a>
   <a href="?tab=verlauf" class="{{ 'on' if tab=='verlauf' }}">Verlauf</a>
@@ -140,10 +160,10 @@
   {% set offs = angebote.get(t.id, []) %}
   {% set preis = (offs|selectattr('netto')|first).netto if offs|selectattr('netto')|list else none %}
   <div class="vrow" id="t{{ t.id }}">
-    <div class="item" style="{{ 'opacity:.55' if t.status in ('Abgesagt','Nicht berücksichtigt') }}">
+    <div class="item rowclick" data-row="#d{{ t.id }}" title="Klicken für Angebote &amp; Details" style="{{ 'opacity:.55' if t.status in ('Abgesagt','Nicht berücksichtigt') }}">
       <button class="toggle" data-toggle="#d{{ t.id }}" title="Details">›</button>
       <div style="flex:1;min-width:0">
-        <div class="firma"><a href="{{ url_for('anbieter', aid=t.anbieter_id) }}" style="color:var(--text)">{{ t.firma }}</a></div>
+        <div class="firma">{{ t.firma }}{% if offs %} <span class="pill" style="margin-left:6px;font-weight:500">{{ offs|length }} Angebot{{ 'e' if offs|length > 1 }}</span>{% endif %}</div>
         <div class="sub">{{ t.ansprechpartner or '' }}{% if t.ansprechpartner and t.email %} · {% endif %}{{ t.email or '' }}
           {% if t.nachfassen_am and t.status in ('Angefragt','Rückfrage') %} · <span class="frist {{ t.nachfassen_am|frist }}">nachfassen {{ t.nachfassen_am|tage }}</span>{% endif %}</div>
       </div>
@@ -160,11 +180,14 @@
           {% for a in anschreiben %}<a href="{{ url_for('anschreiben', tid=t.id, vorlage=a.id) }}">{{ a.name }}</a>{% endfor %}
           <div class="sep"></div>
           <a href="#t{{ t.id }}" data-open="#d{{ t.id }},#o{{ t.id }}" data-focus="#o{{ t.id }}">Angebot erfassen</a>
+          <a href="{{ url_for('anbieter', aid=t.anbieter_id) }}">Anbieter-Stammdaten öffnen</a>
           <form method="post" action="{{ url_for('teilnahme_entfernen', tid=t.id) }}"><button data-confirm="{{ t.firma }} aus diesem Vorgang entfernen (inkl. Angebote)?">Aus Vorgang entfernen</button></form>
         </div>
       </details>
     </div>
     <div class="det" id="d{{ t.id }}" hidden>
+      <div class="row" style="margin-bottom:8px"><h3 style="margin:0">Anfrage</h3><span class="spacer"></span>
+        <a class="small" href="{{ url_for('anbieter', aid=t.anbieter_id) }}">Stammdaten von {{ t.firma }} →</a></div>
       <form class="fields" method="post" action="{{ url_for('teilnahme_speichern', tid=t.id) }}" data-autosave>
         <input type="hidden" name="status" value="{{ t.status }}">
         <div class="field"><label>Angefragt am</label><input type="date" name="angefragt_am" value="{{ t.angefragt_am or '' }}"></div>
@@ -182,28 +205,86 @@
         {% if o.datei_id %}<a class="small" href="{{ url_for('datei', did=o.datei_id) }}" target="_blank">📎 {{ o.originalname }}</a>{% endif %}
         {% if o.notizen %}<span class="muted small">{{ o.notizen }}</span>{% endif %}
         <span class="spacer"></span>
-        <form method="post" action="{{ url_for('angebot_loeschen', oid=o.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Angebot löschen?">✕</button></form>
+        <button class="btn ghost small" data-toggle="#oe{{ o.id }}" title="Angebot bearbeiten">✎ Bearbeiten</button>
+        <form method="post" action="{{ url_for('angebot_loeschen', oid=o.id) }}" class="inline"><button class="btn ghost icon small" data-confirm="Angebot löschen?" title="Löschen">✕</button></form>
       </div>
+      {{ angebot_form(o, url_for('angebot_speichern', oid=o.id), 'oe' ~ o.id, 'Änderungen speichern', 'anbieter') }}
       {% else %}<div class="faint small" style="padding:4px 0">Noch kein Angebot.</div>{% endfor %}
       <button class="btn small" style="margin-top:8px" data-toggle="#o{{ t.id }}">＋ Angebot erfassen</button>
-      <form class="sheet" hidden id="o{{ t.id }}" method="post" enctype="multipart/form-data" action="{{ url_for('angebot_neu', tid=t.id) }}">
-        <div class="fields" style="grid-template-columns:repeat(5,minmax(110px,1fr))">
-          <div class="field"><label>Betrag netto €</label><input name="netto" inputmode="decimal" placeholder="0,00"></div>
-          <div class="field"><label>Bezeichnung / Nr.</label><input name="bezeichnung"></div>
-          <div class="field"><label>Eingang</label><input type="date" name="eingang_am" value="{{ heute }}"></div>
-          <div class="field"><label>Gültig bis</label><input type="date" name="gueltig_bis"></div>
-          <div class="field"><label>Lieferzeit</label><input name="lieferzeit"></div>
-        </div>
-        <div class="inline-form">
-          <div class="field" style="flex:1"><label>Notiz</label><input name="notizen"></div>
-          <div class="field" style="flex:1"><label>Angebots-PDF</label><input type="file" name="datei"></div>
-          <button class="btn primary">Angebot speichern</button>
-        </div>
-      </form>
+      {{ angebot_form(none, url_for('angebot_neu', tid=t.id), 'o' ~ t.id, 'Angebot speichern', 'anbieter') }}
     </div>
   </div>
 {% endfor %}
 </div>
+{% endif %}
+
+{% elif tab == 'angebote' %}
+{% set vg = vergleich %}
+{% if not vg.zeilen %}
+  <div class="card flat empty">Noch keine Angebote erfasst.{% if vg.ausstehend %} {{ vg.ausstehend|length }} Anbieter sind angefragt.{% endif %}
+    <br><a href="?tab=anbieter">Zu den Anbietern →</a></div>
+{% else %}
+<div class="stats" style="grid-template-columns:repeat(4,1fr);margin-bottom:22px">
+  <div class="stat"><div class="v">{{ vg.n }}</div><div class="l">Angebote{% if vg.ausstehend %} · {{ vg.ausstehend|length }} ausstehend{% endif %}</div></div>
+  <div class="stat"><div class="v" style="color:var(--green)">{{ vg.minp|eur or '–' }}</div><div class="l">günstigstes (netto)</div></div>
+  <div class="stat"><div class="v">{{ vg.schnitt|eur or '–' }}</div><div class="l">Durchschnitt{% if vg.maxp and vg.minp %} · Spanne {{ (vg.maxp - vg.minp)|eur }}{% endif %}</div></div>
+  <div class="stat"><div class="v" style="{{ 'color:var(--red)' if vg.budget and vg.minp and vg.minp > vg.budget }}">{{ vg.budget|eur or '–' }}</div>
+    <div class="l">Budget{% if vg.budget and vg.minp %} · {{ 'über' if vg.minp > vg.budget else 'unter' }} Budget um {{ (vg.minp - vg.budget)|abs|eur }}{% endif %}</div></div>
+</div>
+
+<div class="row" style="margin-bottom:10px">
+  <span class="muted small">Aktuellstes Angebot je Anbieter, sortiert nach Preis</span>
+  <span class="spacer"></span>
+  <a class="btn small ghost" href="{{ url_for('vorgang', vid=v.id, tab='angebote', alle=None if vg.alle else '1') }}">{{ 'Nur aktuelle Angebote' if vg.alle else 'Alle Versionen zeigen' }}</a>
+  <a class="btn small" href="{{ url_for('vergleich_druck', vid=v.id) }}" target="_blank">Drucken / PDF</a>
+</div>
+<div class="list" style="overflow-x:auto">
+<table class="cmp">
+  <thead><tr>
+    <th style="width:28px"></th><th style="min-width:200px">Anbieter</th><th class="right" style="min-width:140px">Netto</th><th class="right">Brutto (19 %)</th>
+    <th class="right">zum günstigsten</th>{% if vg.budget %}<th class="right">vs. Budget</th>{% endif %}
+    <th>Lieferzeit</th><th>Gültig bis</th>{% if vg.hat_bewertung %}<th class="right">Bewertung</th>{% endif %}<th></th>
+  </tr></thead>
+  <tbody>
+  {% for z in vg.zeilen %}
+  <tr class="{{ 'best' if z.guenstigste }} {{ 'off' if not z.aktiv }}">
+    <td class="faint">{{ loop.index if z.aktiv and z.o.netto else '' }}</td>
+    <td><div style="font-weight:600">{{ z.t.firma }}</div>
+      <div class="small muted">{{ z.o.bezeichnung or 'Angebot' }} · {{ z.o.eingang_am|datum }}{% if z.versionen|length > 1 %} · {{ z.versionen|length }} Versionen{% endif %}
+        {% if not z.aktiv %} · <span class="pill c-{{ z.t.status|slug }}" style="font-size:11px">{{ z.t.status }}</span>{% endif %}</div>
+      {% if z.o.notizen %}<div class="small faint">{{ z.o.notizen }}</div>{% endif %}</td>
+    <td class="right nowrap" style="font-weight:650;font-size:15px">{% if z.o.netto %}{{ z.o.netto|eur }}<div class="pbar"><span style="width:{{ z.balken }}%"></span></div>{% else %}<button class="btn small" data-toggle="#ve{{ z.o.id }}" style="color:var(--orange)">Preis fehlt – nachtragen</button>{% endif %}</td>
+    <td class="right nowrap muted">{{ z.brutto|eur }}</td>
+    <td class="right nowrap">{% if z.guenstigste %}<span class="pill c-vergeben">günstigstes</span>{% elif z.diff is not none %}+{{ z.diff|eur }}<div class="small faint">+{{ '%.1f'|format(z.diff_pct) }} %</div>{% endif %}</td>
+    {% if vg.budget %}<td class="right nowrap" style="color:{{ 'var(--red)' if z.budget_diff and z.budget_diff > 0 else 'var(--green)' }}">{% if z.budget_diff == 0 %}±0 €{% elif z.budget_diff is not none %}{{ '+' if z.budget_diff > 0 else '−' }}{{ z.budget_diff|abs|eur }}{% endif %}</td>{% endif %}
+    <td class="small nowrap">{{ z.o.lieferzeit or '–' }}</td>
+    <td class="nowrap">{% if z.o.gueltig_bis %}<span class="frist {{ z.o.gueltig_bis|frist }}">{{ z.o.gueltig_bis|datum }}</span>{% else %}<span class="faint">–</span>{% endif %}</td>
+    {% if vg.hat_bewertung %}<td class="right nowrap">{% if z.score is not none %}<b>{{ z.score }}</b>{% if z.rang %}<span class="rank {{ 'win' if z.rang==1 }}">{{ z.rang }}</span>{% endif %}{% else %}<span class="faint">–</span>{% endif %}</td>{% endif %}
+    <td class="right nowrap" style="padding-left:4px">{% if z.o.datei_id %}<a class="btn ghost icon small" href="{{ url_for('datei', did=z.o.datei_id) }}" target="_blank" title="Angebots-PDF öffnen">📎</a>{% endif %}<button class="btn ghost icon small" data-toggle="#ve{{ z.o.id }}" title="Angebot bearbeiten">✎</button></td>
+  </tr>
+  <tr class="editrow"><td colspan="11" style="padding:0;border:none">
+    <div style="padding:0 16px">{{ angebot_form(z.o, url_for('angebot_speichern', oid=z.o.id), 've' ~ z.o.id, 'Änderungen speichern', 'angebote') }}</div></td></tr>
+  {% if vg.alle %}{% for alt in z.versionen[1:] %}
+  <tr class="old"><td></td><td class="small muted nowrap" style="padding-left:28px">↳ frühere Version · {{ alt.bezeichnung or 'Angebot' }} · {{ alt.eingang_am|datum }}</td>
+    <td class="right nowrap small muted">{{ alt.netto|eur or '–' }}</td><td colspan="7" class="small faint">{% if alt.netto and z.o.netto %}{{ 'gesenkt' if z.o.netto < alt.netto else 'erhöht' if z.o.netto > alt.netto else 'unverändert' }}{% if z.o.netto != alt.netto %} um {{ (alt.netto - z.o.netto)|abs|eur }}{% endif %}{% endif %}</td></tr>
+  {% endfor %}{% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if vg.ausstehend %}
+<h3 style="margin:22px 0 8px">Noch ausstehend</h3>
+<div class="list">
+  {% for t in vg.ausstehend %}
+  <a class="item" href="?tab=anbieter#t{{ t.id }}" style="padding:10px 18px">
+    <span style="flex:1;font-weight:600">{{ t.firma }}</span>
+    <span class="pill c-{{ t.status|slug }}"><span class="dot"></span>{{ t.status }}</span>
+    <span class="small muted" style="width:160px">{% if t.angefragt_am %}angefragt {{ t.angefragt_am|datum }}{% endif %}</span>
+    <span class="small" style="width:150px">{% if t.nachfassen_am %}<span class="frist {{ t.nachfassen_am|frist }}">nachfassen {{ t.nachfassen_am|tage }}</span>{% endif %}</span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
 {% endif %}
 
 {% elif tab == 'bewertung' %}

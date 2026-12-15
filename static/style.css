@@ -264,3 +264,19 @@ code{background:var(--fill);padding:2px 6px;border-radius:5px;font-size:12px;fon
 .update-hint:hover{opacity:1;background:#dceafb}
 .btn[disabled]{opacity:.4;cursor:not-allowed}
 .grid2>.card+.card{margin-top:0}
+
+/* Anbieterzeile anklickbar */
+.rowclick{cursor:pointer}
+.rowclick:hover{background:#fafafa}
+/* Angebotsvergleich */
+.cmp td{vertical-align:top;padding-top:13px;padding-bottom:13px}
+.cmp tr.best td{background:var(--green-bg)}
+.cmp tr.off td{opacity:.5}
+.cmp tr.old td{background:#fcfcfd;padding-top:6px;padding-bottom:6px}
+.cmp tr.editrow:hover td{background:transparent}
+.cmp tbody tr:hover td{background:#fafafa}
+.cmp tr.best:hover td{background:var(--green-bg)}
+.pbar{height:5px;background:var(--fill2);border-radius:3px;margin:7px 0 0 auto;overflow:hidden;width:120px}
+.pbar>span{display:block;height:100%;background:#0a84ff;border-radius:3px}
+tr.best .pbar>span{background:var(--green-dot)}
+.rank.win{background:var(--green-dot);color:#fff}

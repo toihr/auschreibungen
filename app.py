@@ -266,6 +266,11 @@ def fmt_eur(v):
     return s + " €"
 
 
+@app.template_filter("zahl_de")
+def zahl_de(v):
+    return "" if v is None else f"{float(v):.2f}".replace(".", ",")
+
+
 @app.template_filter("frist")
 def frist_klasse(s):
     if not s:
@@ -505,7 +510,9 @@ def vorgang(vid):
     anschreiben = q("SELECT id,name FROM vorlagen WHERE typ='Anschreiben' ORDER BY name")
     dokumente = q("SELECT id,name FROM vorlagen WHERE typ='Dokument' ORDER BY name")
     ausw = auswertung(vid)
-    return render_template("vorgang.html", v=v, tab=tab, schritt=naechster_schritt(v), phase=phase_index(v["status"]), anf=anf, teil=teil, angebote=angebote,
+    vergleich = angebotsvergleich(vid, request.args.get("alle") == "1") if tab == "angebote" else None
+    n_angebote = len(angebote)   # Anbieter mit mindestens einem Angebot
+    return render_template("vorgang.html", v=v, tab=tab, vergleich=vergleich, n_angebote=n_angebote, schritt=naechster_schritt(v), phase=phase_index(v["status"]), anf=anf, teil=teil, angebote=angebote,
                            verfuegbar=verfuegbar, dateien=dateien, erinnerungen=erinnerungen, verlauf=verlauf,
                            anschreiben=anschreiben, dokumente=dokumente, ausw=ausw, bereiche=bereiche())
 
@@ -669,6 +676,59 @@ def angebot_neu(tid):
     log(t["vorgang_id"], f"Angebot von {t['firma']} erfasst" + (f" ({fmt_eur(netto)} netto)" if netto is not None else ""))
     touch(t["vorgang_id"])
     return redirect(url_for("vorgang", vid=t["vorgang_id"], tab="anbieter") + f"#t{tid}")
+
+
+@app.post("/angebot/<int:oid>")
+def angebot_speichern(oid):
+    o = q("""SELECT o.*, t.vorgang_id, t.status AS t_status, a.firma FROM angebote o JOIN teilnahmen t ON t.id=o.teilnahme_id
+             JOIN anbieter a ON a.id=t.anbieter_id WHERE o.id=?""", (oid,), one=True) or abort(404)
+    did = datei_speichern(request.files.get("datei"), o["vorgang_id"], o["teilnahme_id"], "Angebot") or o["datei_id"]
+    netto = zahl("netto")
+    x("""UPDATE angebote SET bezeichnung=?, eingang_am=?, gueltig_bis=?, netto=?, lieferzeit=?, notizen=?, datei_id=? WHERE id=?""",
+      (f("bezeichnung"), f("eingang_am", o["eingang_am"]), f("gueltig_bis"), netto, f("lieferzeit"), f("notizen"), did, oid))
+    if o["t_status"] in ("Vorgemerkt", "Angefragt", "Rückfrage"):
+        x("UPDATE teilnahmen SET status='Angebot erhalten' WHERE id=?", (o["teilnahme_id"],))
+    aenderung = ""
+    if netto != o["netto"]:
+        aenderung = f" – Preis {fmt_eur(o['netto']) or 'leer'} → {fmt_eur(netto) or 'leer'}"
+    log(o["vorgang_id"], f"Angebot von {o['firma']} geändert{aenderung}")
+    touch(o["vorgang_id"])
+    flash("Angebot gespeichert.")
+    zurueck = request.form.get("zurueck") if request.form.get("zurueck") in ("anbieter", "angebote") else "anbieter"
+    return redirect(url_for("vorgang", vid=o["vorgang_id"], tab=zurueck) + f"#t{o['teilnahme_id']}")
+
+
+def angebotsvergleich(vid, alle_versionen=False):
+    """Je Anbieter das aktuelle Angebot mit Kennzahlen – sortiert nach Preis."""
+    v = q("SELECT * FROM vorgaenge WHERE id=?", (vid,), one=True)
+    ausw = auswertung(vid)
+    teil = q("""SELECT t.*, a.firma, a.email FROM teilnahmen t JOIN anbieter a ON a.id=t.anbieter_id
+                WHERE t.vorgang_id=?""", (vid,))
+    zeilen, ausstehend = [], []
+    for t in teil:
+        offs = q("""SELECT o.*, d.originalname FROM angebote o LEFT JOIN dateien d ON d.id=o.datei_id
+                    WHERE o.teilnahme_id=? ORDER BY o.eingang_am DESC, o.id DESC""", (t["id"],))
+        if not offs:
+            if t["status"] in ("Vorgemerkt", "Angefragt", "Rückfrage"):
+                ausstehend.append(t)
+            continue
+        o = offs[0]
+        zeilen.append(dict(t=t, o=o, versionen=offs, aktiv=t["status"] not in ("Abgesagt", "Nicht berücksichtigt"),
+                           score=ausw["gesamt"].get(t["id"], {}).get("score"), rang=ausw["rang"].get(t["id"])))
+    preise = [z["o"]["netto"] for z in zeilen if z["o"]["netto"] and z["aktiv"]]
+    minp, maxp = (min(preise), max(preise)) if preise else (None, None)
+    for z in zeilen:
+        n = z["o"]["netto"]
+        z["brutto"] = round(n * 1.19, 2) if n else None
+        z["diff"] = (n - minp) if (n and minp) else None
+        z["diff_pct"] = ((n - minp) / minp * 100) if (n and minp) else None
+        z["budget_diff"] = (n - v["budget"]) if (n and v["budget"]) else None
+        z["balken"] = (n / maxp * 100) if (n and maxp) else 0
+        z["guenstigste"] = bool(n and n == minp and z["aktiv"])
+    zeilen.sort(key=lambda z: (not z["aktiv"], z["o"]["netto"] is None, z["o"]["netto"] or 0))
+    return dict(zeilen=zeilen, ausstehend=ausstehend, minp=minp, maxp=maxp, n=len(zeilen),
+                schnitt=(sum(preise) / len(preise)) if preise else None, budget=v["budget"], alle=alle_versionen,
+                hat_bewertung=bool(ausw["krit"]))
 
 
 @app.post("/angebot/<int:oid>/loeschen")
@@ -886,7 +946,7 @@ def dokument(vid, vlid):
 @app.route("/vorgang/<int:vid>/vergleich")
 def vergleich_druck(vid):
     v = vorgang_or_404(vid)
-    return render_template("vergleich_druck.html", v=v, ausw=auswertung(vid))
+    return render_template("vergleich_druck.html", v=v, ausw=auswertung(vid), vergleich=angebotsvergleich(vid))
 
 
 @app.route("/vorlagen")
