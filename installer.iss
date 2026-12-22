@@ -32,7 +32,7 @@ VersionInfoVersion={#MyAppVersion}
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 
 [Messages]
-de.WelcomeLabel2=Dieser Assistent installiert [name/ver] auf Ihrem Computer.%n%nDie App läuft lokal und öffnet sich in Ihrem Browser. Es werden keine Daten ins Internet übertragen – nur beim Start wird geprüft, ob es eine neuere Version gibt.%n%nIm nächsten Schritt wählen Sie, wo das Programm und wo Ihre Daten gespeichert werden.
+de.WelcomeLabel2=Dieser Assistent installiert [name/ver] auf Ihrem Computer.%n%nDie App läuft lokal in einem eigenen Programmfenster. Es werden keine Daten ins Internet übertragen – nur beim Start wird geprüft, ob es eine neuere Version gibt.%n%nIm nächsten Schritt wählen Sie, wo das Programm und wo Ihre Daten gespeichert werden.
 
 [Tasks]
 Name: "desktopicon"; Description: "Verknüpfung auf dem Desktop anlegen"; GroupDescription: "Zusätzliche Verknüpfungen:"

@@ -5,6 +5,11 @@ beim nächsten Build wird daraus automatisch die neue Versionsnummer, und der Ab
 
 ## Unveröffentlicht
 
+### Neu
+- **Eigenes Programmfenster:** Die App öffnet sich nicht mehr im Webbrowser, sondern in einem eigenen Fenster. Schließen beendet sie.
+- Druckansichten und PDFs erscheinen in einem zweiten App-Fenster; Downloads fragen nach dem Speicherort.
+- Ein erneuter Start holt das vorhandene Fenster nach vorn.
+
 ## v1.9 – 15.12.2026
 
 ### Verbessert – Barrierefreiheit (nach Prüfung gegen Apples Human Interface Guidelines)

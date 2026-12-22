@@ -11,8 +11,9 @@ legt Startmenü-Einträge an und startet die App. Kein Python nötig.
 
 Alternativ `Ausschreibungen-portable.exe`: ohne Installation, Daten liegen im Ordner `data` daneben.
 
-Die App läuft im Hintergrund und öffnet sich im Browser (http://127.0.0.1:5077).
-Beenden über *Version … (unten links) → Beenden*.
+Die App öffnet sich in einem eigenen Programmfenster; Schließen beendet sie. Druckansichten und PDFs
+erscheinen in einem zweiten Fenster. Fehlt die Windows-Komponente *Microsoft Edge WebView2* (ab Windows 11
+vorhanden), öffnet sich die App stattdessen im Browser. Dasselbe erzwingt `AUSSCHREIBUNG_BROWSER=1`.
 
 ## Updates
 Beim Start prüft die App, ob auf GitHub ein neueres Release liegt. Dann erscheint unten links

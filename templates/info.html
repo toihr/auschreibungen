@@ -97,7 +97,7 @@
 {% endif %}
 
 <div class="card flat" style="margin-top:16px">
-  <div class="row"><div style="flex:1"><b>App beenden</b><div class="muted small">Die App läuft im Hintergrund, auch wenn das Browserfenster geschlossen ist. Hier beendest du sie vollständig.</div></div>
+  <div class="row"><div style="flex:1"><b>App beenden</b><div class="muted small">{% if desktop %}Die App endet auch, wenn du das Programmfenster schließt.{% else %}Die App läuft im Hintergrund, auch wenn das Browserfenster geschlossen ist. Hier beendest du sie vollständig.{% endif %}</div></div>
     <form method="post" action="{{ url_for('beenden') }}"><button class="btn danger">Beenden</button></form></div>
 </div>
 {% endblock %}

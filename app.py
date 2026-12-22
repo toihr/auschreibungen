@@ -1,8 +1,8 @@
 """Ausschreibungen – schlanke lokale App zur Organisation von Anfragen/Ausschreibungen.
-Start: python app.py  -> öffnet http://127.0.0.1:5077
+Start: python app.py  -> öffnet ein Programmfenster (Server nur lokal auf http://127.0.0.1:5077)
 Daten: ./data/ausschreibungen.db und ./data/dateien/
 """
-import os, re, io, csv, json, sqlite3, uuid, threading, webbrowser, subprocess, tempfile, configparser
+import os, re, io, csv, json, sqlite3, uuid, threading, subprocess, tempfile, configparser
 import urllib.request, datetime as dt
 from flask import (Flask, g, render_template, request, redirect, url_for, abort,
                    send_from_directory, jsonify, Response, flash)
@@ -1578,21 +1578,25 @@ def mcp_claude_desktop():
     return redirect(url_for("info") + "#mcp")
 
 
+# ---------------------------------------------------------------- Programmfenster
+import fenster
+
+
+def datei_name(did):
+    d = q("SELECT originalname FROM dateien WHERE id=?", (did,), one=True)
+    return d["originalname"] if d else None
+
+
+fenster.einrichten(app, datei_name)
+
+
 # ---------------------------------------------------------------- Start
 init_db()
 
 if __name__ == "__main__":
     if sys.stdout is None or sys.stderr is None:      # Fenster-Version ohne Konsole -> in Logdatei schreiben
         sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8", buffering=1)
-    url = f"http://127.0.0.1:{PORT}"
-    import socket
-    with socket.socket() as s_:
-        if s_.connect_ex(("127.0.0.1", PORT)) == 0:   # läuft schon -> nur Browser öffnen
-            webbrowser.open(url)
-            sys.exit(0)
-    if not os.environ.get("AUSSCHREIBUNG_NO_BROWSER"):
-        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     if not os.environ.get("AUSSCHREIBUNG_NO_UPDATE"):
         threading.Thread(target=update_pruefen, daemon=True).start()
-    print(f"Ausschreibungen {VERSION} läuft unter {url}  – Daten: {DATA}")
-    app.run(host="127.0.0.1", port=PORT, debug=False, threaded=True)
+    print(f"Ausschreibungen {VERSION} läuft unter http://127.0.0.1:{PORT}  – Daten: {DATA}")
+    fenster.starten(app, PORT)
