@@ -40,6 +40,18 @@ document.addEventListener('submit', e => {
   }
 });
 
+// ---------- Programmfenster: Druckansichten & Dateien in der App öffnen ----------
+document.addEventListener('click', async e => {
+  if (!('desktop' in document.documentElement.dataset) || e.defaultPrevented) return;
+  const a = e.target.closest('a[target="_blank"]');
+  if (!a || a.origin !== location.origin) return;   // fremde Seiten öffnen weiter im Browser
+  e.preventDefault();
+  const r = await fetch('/fenster/neu', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pfad: a.pathname + a.search }) });
+  const j = await r.json();
+  if (j.download) location.href = j.download;
+});
+
 // ---------- Textareas wachsen mit ----------
 const grow = ta => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
 document.querySelectorAll('textarea.autosize').forEach(ta => { grow(ta); ta.addEventListener('input', () => grow(ta)); });
