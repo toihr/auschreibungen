@@ -5,6 +5,8 @@ beim nächsten Build wird daraus automatisch die neue Versionsnummer, und der Ab
 
 ## Unveröffentlicht
 
+## v1.10 – 23.12.2026
+
 ### Neu
 - **Eigenes Programmfenster:** Die App öffnet sich nicht mehr im Webbrowser, sondern in einem eigenen Fenster. Schließen beendet sie.
 - Druckansichten und PDFs erscheinen in einem zweiten App-Fenster; Downloads fragen nach dem Speicherort.
